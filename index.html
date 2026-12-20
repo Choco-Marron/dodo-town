@@ -313,21 +313,24 @@
       #enterBtn { font-size: 22px; }
       #cardBtn { font-size: 18px; margin-top: 16px; }
       #enterBtn[hidden] + #cardBtn { margin-top: 0; }
-      /* カードが無い人への、まちやくばへの小さな案内。
-         未登録の時だけ、読み込むボタンの下に出す */
+      /* カードが無い人への、まちやくばへの入口。
+         未登録の時だけ、読み込むボタンと同じ枠でその下に出す */
       #townHallLink {
-        margin-top: 14px;
-        padding: 8px 12px;
-        font-size: 15px;
-        letter-spacing: 0.08em;
-        color: #b9bcd0;
-        text-decoration: underline;
-        text-underline-offset: 4px;
-        -webkit-tap-highlight-color: transparent;
+        margin-top: 16px;
+        font-size: 18px;
+        text-decoration: none;
       }
-      #townHallLink:active { color: #ffd75e; }
-      #townHallLink:focus-visible { outline: 3px solid #ffd75e; outline-offset: 2px; }
-      #townHallLink[hidden] { display: none; }
+      /* ホーム画面に追加していない人への一言。
+         追加済み（単独表示）の時は出さない */
+      #homeNote {
+        margin: 22px 0 0;
+        text-align: center;
+        font-size: 13px;
+        letter-spacing: 0.04em;
+        line-height: 1.7;
+        color: #b9bcd0;
+      }
+      #homeNote[hidden] { display: none; }
       #cardStatus {
         margin: 18px 0 0;
         min-height: 24px;
@@ -406,11 +409,12 @@
         <img id="cardImg" alt="よみこんだ じゅうみんカード" hidden />
         <p id="entranceNote">じゅうみんカードが　ないと<br />はいれないよ</p>
         <button id="enterBtn" class="frame-btn" type="button" hidden>ドードータウンにはいる</button>
-        <button id="cardBtn" class="frame-btn" type="button">じゅうみんカードをよみこむ</button>
-        <a id="townHallLink" href="https://choco-dinosaur.pages.dev/card.html">カードが　ないひとは　まちやくばへ</a>
+        <button id="cardBtn" class="frame-btn" type="button">じゅうみんカードを　よみこむ</button>
+        <a id="townHallLink" class="frame-btn" href="https://choco-dinosaur.pages.dev/card.html">じゅうみんカードをつくる</a>
         <p id="cardStatus" aria-live="polite"></p>
+        <p id="homeNote">ホーム画面に　ついかすると　つづきから　あそべるよ</p>
       </div>
-      <p id="buildTag" aria-hidden="true">ver.1.0.2</p>
+      <p id="buildTag" aria-hidden="true">ver.1.0.3</p>
     </section>
     <input id="cardFile" type="file" accept="image/*" hidden
            aria-label="じゅうみんカードの がぞう" />
@@ -2147,7 +2151,8 @@ function qrDecodeImageFile(file, done) {
         // 読み込んだじゅうみんカードはおぼえておいて、次に開いた時も
         // 入口画面にそのまま出す。カードが無いとまちには入れないので、
         // 未登録の間は入るボタン自体を出さず、カードを読み込む
-        // ボタンと、その下のまちやくばへの小さな案内だけにする。
+        // ボタンと、その下の「じゅうみんカードをつくる」
+        // （まちやくばへの入口）だけにする。
         // 登録済みの並びは
         // ［カード］→「ドードータウンにはいる」
         // →「じゅうみんカードをへんこうする」
@@ -2175,7 +2180,7 @@ function qrDecodeImageFile(file, done) {
           townHallLink.hidden = registered;
           cardBtn.textContent = registered
             ? 'じゅうみんカードをへんこうする'
-            : 'じゅうみんカードをよみこむ';
+            : 'じゅうみんカードを　よみこむ';
         }
         function showCardImage(src, pop) {
           cardImg.src = src;
@@ -2243,6 +2248,11 @@ function qrDecodeImageFile(file, done) {
           img.src = url;
         }
 
+        /* ホーム画面から開いている時は、追加の案内は要らない */
+        if (window.matchMedia('(display-mode: standalone)').matches ||
+            window.navigator.standalone) {
+          document.getElementById('homeNote').hidden = true;
+        }
         recallCard();
         cardBtn.addEventListener('click', function () { cardFile.click(); });
         /* 読めなかった理由を、選んだ画像の情報と一緒にそのまま出す。
