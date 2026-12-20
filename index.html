@@ -231,7 +231,7 @@
         -webkit-user-drag: none;
       }
       #sprite.flip { transform: scaleX(-1); }
-      /* 入口画面: まほうのカードを作る時と同じ黒い星空とUI。
+      /* 入口画面: じゅうみんカードを作る時と同じ黒い星空とUI。
          ボタンは本人の描いた「せんたくし」枠（カード作成側と
          同じ絵・同じ9分割）で、上下ギリギリには置かない */
       #entrance {
@@ -410,13 +410,13 @@
         <a id="townHallLink" href="https://choco-dinosaur.pages.dev/card.html">カードが　ないひとは　まちやくばへ</a>
         <p id="cardStatus" aria-live="polite"></p>
       </div>
-      <p id="buildTag" aria-hidden="true">ver.1.0.1</p>
+      <p id="buildTag" aria-hidden="true">ver.1.0.2</p>
     </section>
     <input id="cardFile" type="file" accept="image/*" hidden
            aria-label="じゅうみんカードの がぞう" />
 
     <script>
-      /* まほうのカードのQR読み取り（モンスタールーム／まほうのカードと
+      /* じゅうみんカードのQR読み取り（モンスタールーム／まちやくばと
          同じ仕組み。外部ライブラリには頼らない） */
 var QR_TABLE = [null,
   [26, 7, 1, [], 0], [44, 10, 1, [6, 18], 7], [70, 15, 1, [6, 22], 7],
@@ -1239,7 +1239,7 @@ function qrDecodeImageFile(file, done) {
           var i = new Image(); i.src = s;
         });
 
-        // ---- まほうのカードの姿 ----
+        // ---- じゅうみんカードの姿 ----
         // 番号の並びはカード（CHC1-）と同じ。
         // 顔の形: よこみみ/たれみみ/とり/かどみみ/ぼさかどみみ/つの
         // 顔の形ごとの全身6枚。ファイル名を組み立てず全部そのまま
@@ -2091,14 +2091,14 @@ function qrDecodeImageFile(file, done) {
           if (!heldDir()) showIdle();
         });
 
-        // ---- まほうのカードを読み取る ----
+        // ---- じゅうみんカードを読み取る ----
         // 形式: "CHC1-" + base64url(記録の列)。記録は [種類][長さ][中身]。
         // 2=なまえ(UTF-8) 3=姿 [顔の形, 顔の色, 目の形, 服の色]。他は読まない。
         // 色やシールの記録（4・5）が増えても、姿さえ読めれば入れる。
         // 戻り値は { card } か { error: 理由 } で、理由は入口に出す
         function decodeCard(text) {
           var at = text ? text.indexOf('CHC1-') : -1;
-          if (at < 0) return { error: 'まほうのカードじゃ ないみたい' };
+          if (at < 0) return { error: 'じゅうみんカードじゃ ないみたい' };
           var bin;
           try {
             var b64 = text.slice(at + 5).replace(/\s+/g, '')
@@ -2304,7 +2304,7 @@ function qrDecodeImageFile(file, done) {
             });
           });
         });
-        // ---- 入口画面の星空（まほうのカードを作る時と同じ） ----
+        // ---- 入口画面の星空（じゅうみんカードを作る時と同じ） ----
         (function starfield() {
           var cv = document.getElementById('stars');
           var ctx = cv.getContext('2d');
