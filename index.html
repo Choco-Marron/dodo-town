@@ -2170,19 +2170,36 @@
       .dodo-actions .opt:focus-visible {
         outline: 3px solid #17171c; outline-offset: 2px;
       }
-      /* 「いれかえる」はボタンではなく、ファイル入力に結び付けた
-         ラベルにする（renderRegActions）。iPhoneでは、隠した
-         ファイル入力をプログラムから click() しても写真選択が
-         開かないことがあるため、タップそのもので開く形にする。
-         入力自体も display: none にはせず、見えない大きさで
-         置いておく（隠し切ると開かない端末があるため） */
-      .dodo-actions label.opt { cursor: pointer; }
-      .file-input-hidden {
-        position: fixed;
-        left: 0; top: 0;
-        width: 1px; height: 1px;
+      /* 「いれかえる」は、黒いボタンの見た目の上にファイル入力
+         そのものを透明で重ね、タップが入力自体に当たる形にする
+         （renderRegActions）。ラベル（for）から画面外の小さい
+         入力へタップを転送する形は、iPhone（ホーム画面から
+         開く形）では写真選択が開かなかった。入口の
+         「じゅうみんカードを　よみこむ」は本物のボタンの
+         タップの中で入力を開くので開くが、こちらは転送も
+         プログラムからの click() も挟まず、入力への直接の
+         タップでブラウザの仕組みそのままに開く */
+      .dodo-actions .replace-wrap {
+        position: relative;
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+      }
+      .dodo-actions .replace-wrap .opt { flex: 1 1 0; }
+      /* 押した時の色は、入力に覆われている見た目側へ出す */
+      .dodo-actions .replace-wrap:active .opt { background: #33333d; }
+      .dodo-actions .replace-wrap:focus-within {
+        outline: 3px solid #17171c; outline-offset: 2px;
+      }
+      #monsterCardFile {
+        position: absolute;
+        inset: 0;
+        width: 100%; height: 100%;
+        margin: 0; padding: 0; border: 0;
         opacity: 0;
-        pointer-events: none;
+        cursor: pointer;
+        touch-action: manipulation;
+        font-size: 16px;
       }
       /* 入れ替えのボタン欄も、バトル前と同じ横並びの列にする。
          ここを display: contents にすると、ボタンが縦並びの
@@ -2504,7 +2521,7 @@
         <p id="cardStatus" aria-live="polite"></p>
         <p id="homeNote">ホーム画面に　ついかすると　つづきから　あそべるよ</p>
       </div>
-      <p id="buildTag" aria-hidden="true">ver.1.4.5</p>
+      <p id="buildTag" aria-hidden="true">ver.1.4.6</p>
     </section>
     <input id="cardFile" type="file" accept="image/*" hidden
            aria-label="じゅうみんカードの がぞう" />
@@ -2625,7 +2642,14 @@
                 <div class="card-track" id="cardRegList"></div>
               </div>
               <p class="battle-note" id="cardRegNote" role="status"></p>
-              <div class="dodo-actions" id="cardRegActions"></div>
+              <!-- 「いれかえる」のファイル入力はここに置いておき、
+                   renderRegActions がボタンの見た目の上に重ねる。
+                   本が閉じている間はこの画面ごと隠れているので、
+                   入口などのタップを邪魔しない -->
+              <div class="dodo-actions" id="cardRegActions">
+                <input id="monsterCardFile" type="file" accept="image/*"
+                       aria-label="いれかえる。モンスターカードの がぞうを えらぶ" />
+              </div>
               <p class="dodo-page-no" id="cardRegPageNo">1 / 3</p>
             </div>
             <div class="dodo-cover" id="cardRegCover" hidden aria-hidden="true">
@@ -2647,11 +2671,6 @@
         </div>
       </div>
     </div>
-    <!-- 開くのは「いれかえる」のラベル側なので、この入力自体は
-         読み上げやキー操作の対象にしない -->
-    <input id="monsterCardFile" class="file-input-hidden" type="file"
-           accept="image/*" tabindex="-1" aria-hidden="true" />
-
     <script>
       /* じゅうみんカードのQR読み取り（モンスタールーム／まちやくばと
          同じ仕組み。外部ライブラリには頼らない） */
@@ -8190,7 +8209,7 @@ function qrDecodeImageFile(file, done) {
         var regBg = document.getElementById("cardRegBg");
         if (((bg && bg.classList.contains("on")) ||
              (regBg && regBg.classList.contains("on"))) &&
-            t && t.closest && t.closest("button, label.opt")) sfx.tap();
+            t && t.closest && t.closest("button, #monsterCardFile")) sfx.tap();
       });
 
       var $ = function (id) { return document.getElementById(id); };
@@ -15562,42 +15581,44 @@ function qrDecodeImageFile(file, done) {
       }
       function renderRegActions() {
         var box = $("cardRegActions");
+        /* ファイル入力は1つだけ使い回す。ボタン欄を作り直す前に
+           外しておき、新しい「いれかえる」の上に重ね直す
+           （change の受け付けは入力自体に付いているので残る） */
+        var fileInput = $("monsterCardFile");
+        if (fileInput.parentNode) {
+          fileInput.parentNode.removeChild(fileInput);
+        }
         box.innerHTML = "";
         var i = regIndex;
-        /* 「いれかえる」はファイル入力に結び付けたラベル。
-           タップするとブラウザの仕組みでそのまま写真選択が
-           開く（隠した入力をプログラムから click() する形は、
-           iPhoneで開かないことがあった）。ここでは入れる先の
-           枠を覚えるだけで、入力を押す処理はしない。
-           じゅうみんカードのIDが分からない時は、写真選択を
-           開かずに入口で読み直す案内を出す */
-        var replaceBtn = document.createElement("label");
-        replaceBtn.className = "opt";
-        replaceBtn.htmlFor = "monsterCardFile";
-        replaceBtn.textContent = "いれかえる";
-        replaceBtn.tabIndex = 0;
-        replaceBtn.setAttribute("role", "button");
-        replaceBtn.addEventListener("click", function (e) {
+        /* 「いれかえる」は、黒いボタンの見た目の上にファイル
+           入力そのものを透明で重ねる。タップが入力自体に
+           当たるので、ブラウザの仕組みそのままで写真選択が
+           開く。ラベル（for）から画面外の小さい入力へ転送
+           する形は iPhone で開かず、隠した入力をプログラム
+           から click() する形も開かないことがあった。
+           ここでは入れる先の枠を覚えるだけにする（選んだ
+           画像の後片付けは change 側で空にするので、同じ
+           画像ももう一度選べる）。じゅうみんカードのIDが
+           分からない時は、写真選択を開かずに入口で読み直す
+           案内を出す。キー操作では入力自体にフォーカスが
+           当たり、Enter／Spaceでそのまま開く */
+        var replaceWrap = document.createElement("div");
+        replaceWrap.className = "replace-wrap";
+        var replaceVisual = document.createElement("span");
+        replaceVisual.className = "opt";
+        replaceVisual.textContent = "いれかえる";
+        replaceVisual.setAttribute("aria-hidden", "true");
+        fileInput.onclick = function (e) {
           if (!regResidentId) {
             e.preventDefault();
             setCardRegNote("");
             return;
           }
           regTargetSlot = i;
-          /* 前に選んだ画像が残っていても、同じ画像をもう一度
-             選べるように空にしておく */
-          $("monsterCardFile").value = "";
-        });
-        /* キーボードではラベルのタップに当たる動きが無いので、
-           Enter／Spaceで入力を開く */
-        replaceBtn.addEventListener("keydown", function (e) {
-          if (e.key !== "Enter" && e.key !== " ") return;
-          e.preventDefault();
-          if (!regResidentId) { setCardRegNote(""); return; }
-          regTargetSlot = i;
-          $("monsterCardFile").value = "";
-          $("monsterCardFile").click();
-        });
+        };
+        replaceWrap.appendChild(replaceVisual);
+        replaceWrap.appendChild(fileInput);
+        var replaceBtn = replaceWrap;
         var deleteBtn = document.createElement("button");
         deleteBtn.type = "button";
         deleteBtn.className = "opt";
