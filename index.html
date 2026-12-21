@@ -2059,7 +2059,7 @@
          ページは左右スワイプでめくる。相手のカードは見せず、
          自分のカードを1ページ1枚ずつ大きく出す。出るのは
          入れた時に読み込んだ実際のカード画像そのもの（デコも
-         王冠もそのまま）。画像が無い昔の登録だけ再現表示。
+         王冠もそのまま）。画像が無い登録だけ再現表示。
          表紙の色とドードータウンのしるしは今までのまま。
          スクロールは止め、上下の余白はてちょうと同じく
          上はもどるボタンの分、下は少しだけ空ける */
@@ -2499,7 +2499,7 @@
         <p id="cardStatus" aria-live="polite"></p>
         <p id="homeNote">ホーム画面に　ついかすると　つづきから　あそべるよ</p>
       </div>
-      <p id="buildTag" aria-hidden="true">ver.1.4.8</p>
+      <p id="buildTag" aria-hidden="true">ver.1.5.0</p>
     </section>
     <input id="cardFile" type="file" accept="image/*" hidden
            aria-label="じゅうみんカードの がぞう" />
@@ -3693,7 +3693,7 @@ function qrDecodeImageFile(file, done) {
         });
 
         // ---- じゅうみんカードの姿 ----
-        // 番号の並びはカード（CHC1-）と同じ。
+        // 番号の並びはカード（CHC2-）と同じ。
         // 顔の形: よこみみ/たれみみ/とり/かどみみ/ぼさかどみみ/つの
         // 顔の形ごとの全身6枚。ファイル名を組み立てず全部そのまま
         // 書くのは、1ファイルにまとめて公開する時に絵が中へ
@@ -3932,7 +3932,7 @@ function qrDecodeImageFile(file, done) {
         // ギガーゴン。強さは基礎＋おかし15個分＋あそびボーナス15の
         // 合計180相当で、つよい敵より少し弱め）
         var GENKI_BATTLE = { label: '元気な子',
-          foe: { name: 'ギガーゴン', stage: 'adult', cv: 0, av: 0,
+          foe: { name: 'ギガーゴン', speciesId: 4, stage: 'adult', cv: 0, av: 0,
                  stats: { power: 90, speed: 48, tough: 42 },
                  moves: ['kaen', 'fumitsukeru'] } };
         // 机は2組だけ。左右の壁際から1マス中央に寄せて、
@@ -4747,53 +4747,105 @@ function qrDecodeImageFile(file, done) {
         });
 
         // ---- じゅうみんカードを読み取る ----
-        // 形式: "CHC1-" + base64url(記録の列)。記録は [種類][長さ][中身]。
-        // 2=なまえ(UTF-8) 3=姿 [顔の形, 顔の色, 目の形, 服の色]。他は読まない。
-        // 色やシールの記録（4・5）が増えても、姿さえ読めれば入れる。
+        // 形式は CHC2-（モンスタールームで確定した正本仕様）。
+        // 本体はバイト列を base64url（パディング無し、読み側は
+        // パディング付きも可）で符号化し、バイト列は TLV の
+        // 繰り返し：[タグ1バイト][長さ: unsigned LEB128 varint][値]。
+        // 旧形式（CHC1-）は読まない（化けさせず既存の文言で弾く。
+        // 旧カードはまちやくばで作り直しが必要）。
+        // タグ：1=住民ID 16バイト（必須。無い・長さ違いは弾く。
+        // 入口ではID無しカードは入れない）／2=名前 UTF-8（任意。
+        // 無ければ空。発行上限12文字、読み側は前後の空白を落として
+        // 24文字まで）／3=見た目 4バイト [顔の形, 顔の色, 目の形,
+        // 服の色] 各0〜255（任意。無ければ [0,0,0,0]。既知範囲は
+        // 各0〜5で、未知の値でもカード全体は弾かず表示は既知範囲へ
+        // 寄せる。長さが4でなければ弾く）／4=色 9バイト（任意。
+        // 長さが9でなければ弾く）／5=シール uint16 LE の並び
+        // （任意。奇数バイトは弾く）／6=ほしくず累計 varint 1つ
+        // （任意。無ければ0）。色・シール・累計は入口では使わない
+        // が、形の検証だけは正本通りに行う。知らないタグは読み
+        // 飛ばす（この街ではカードを再発行しないので保持はしない）。
+        // 同じ既知タグが複数あれば最後のものが勝つ。長さが残りを
+        // 超える・varint が切れる・UTF-8 が壊れている形は、壊れた
+        // カードとして弾く。
         // 戻り値は { card } か { error: 理由 } で、理由は入口に出す
-        function decodeCard(text) {
-          var at = text ? text.indexOf('CHC1-') : -1;
-          if (at < 0) return { error: 'じゅうみんカードじゃ ないみたい' };
-          var bin;
-          try {
-            var b64 = text.slice(at + 5).replace(/\s+/g, '')
-              .replace(/-/g, '+').replace(/_/g, '/');
-            while (b64.length % 4) b64 += '=';
-            bin = atob(b64);
-          } catch (e) {
-            return { error: 'カードの なかみが こわれているみたい' };
+        function readCardVarint(bytes, pos) {
+          var value = 0, mult = 1, i = pos;
+          while (i < bytes.length && i - pos < 8) {
+            var b = bytes[i++];
+            value += (b & 127) * mult;
+            if (value > 9007199254740991) return null;
+            if (!(b & 128)) return { value: value, next: i };
+            mult *= 128;
           }
-          var name = '', look = null, id = null, pos = 0;
-          while (pos + 2 <= bin.length) {
-            var tag = bin.charCodeAt(pos), len = bin.charCodeAt(pos + 1);
-            if (pos + 2 + len > bin.length) break;
-            var body = bin.slice(pos + 2, pos + 2 + len);
-            pos += 2 + len;
-            if (tag === 1 && len === 16) {
-              id = '';
-              for (var k = 0; k < 16; k++) {
-                id += ('0' + body.charCodeAt(k).toString(16)).slice(-2);
-              }
-            } else if (tag === 2) {
-              /* なまえが読めなくても、姿が読めれば入れる */
-              try { name = decodeURIComponent(escape(body)); }
-              catch (e) { name = ''; }
-            } else if (tag === 3 && len >= 4) {
-              look = [body.charCodeAt(0), body.charCodeAt(1),
-                      body.charCodeAt(2), body.charCodeAt(3)];
+          return null;
+        }
+        function decodeCard(text) {
+          var str = text ? String(text).trim().replace(/\s+/g, '') : '';
+          if (str.indexOf('CHC2-') !== 0) {
+            return { error: 'じゅうみんカードじゃ ないみたい' };
+          }
+          var broken = { error: 'カードの なかみが こわれているみたい' };
+          var b64 = str.slice(5).replace(/-/g, '+').replace(/_/g, '/');
+          if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) return broken;
+          b64 = b64.replace(/=+$/, '');
+          if (b64.length % 4 === 1) return broken;
+          while (b64.length % 4) b64 += '=';
+          var bin;
+          try { bin = atob(b64); } catch (e) { return broken; }
+          var bytes = [];
+          for (var i = 0; i < bin.length; i++) {
+            bytes.push(bin.charCodeAt(i));
+          }
+          var fields = {}, pos = 0;
+          while (pos < bytes.length) {
+            var tag = bytes[pos++];
+            var len = readCardVarint(bytes, pos);
+            if (!len) return broken;
+            pos = len.next;
+            if (pos + len.value > bytes.length) return broken;
+            if (tag >= 1 && tag <= 6) {
+              fields[tag] = bytes.slice(pos, pos + len.value);
+            }
+            pos += len.value;
+          }
+          /* 住民IDは必須。ID無し・長さ違いは入口で弾く（街の中で
+             ドードーブックやバトルだけ使えず詰む形にしない） */
+          if (!fields[1] || fields[1].length !== 16) return broken;
+          var id = fields[1].map(function (b) {
+            return ('0' + b.toString(16)).slice(-2);
+          }).join('');
+          var name = '';
+          if (fields[2]) {
+            var raw = '';
+            fields[2].forEach(function (b) {
+              raw += String.fromCharCode(b);
+            });
+            try { name = decodeURIComponent(escape(raw)); }
+            catch (e2) { return broken; }
+            name = Array.from(name.trim()).slice(0, 24).join('');
+          }
+          var figure = [0, 0, 0, 0];
+          if (fields[3]) {
+            if (fields[3].length !== 4) return broken;
+            figure = fields[3].slice();
+          }
+          if (fields[4] && fields[4].length !== 9) return broken;
+          if (fields[5] && fields[5].length % 2 !== 0) return broken;
+          if (fields[6]) {
+            var total = readCardVarint(fields[6], 0);
+            if (!total || total.next !== fields[6].length) {
+              return broken;
             }
           }
-          if (!look) {
-            return { error: 'カードに すがたの きろくが ないみたい' };
-          }
-          /* 番号が範囲の外でも、入る事自体は止めない。
+          /* 番号が既知範囲の外でも、入る事自体は止めない。
              近い番号に寄せて、その子の姿として歩く */
           var clamp = function (v) {
             return Math.max(0, Math.min(5, v | 0));
           };
-          return { card: { name: name, shape: clamp(look[0]),
-                           face: clamp(look[1]),
-                           clothes: clamp(look[3]), id: id } };
+          return { card: { name: name, shape: clamp(figure[0]),
+                           face: clamp(figure[1]),
+                           clothes: clamp(figure[3]), id: id } };
         }
         var cardBtn = document.getElementById('cardBtn');
         var enterBtn = document.getElementById('enterBtn');
@@ -4847,12 +4899,17 @@ function qrDecodeImageFile(file, done) {
             cardImg.classList.add('pop');
           }
         }
+        /* 入口の記憶は { v:2, id, img } だけを持つ。姿や名前は
+           覚えず、次に開いた時はカード画像そのものからQRを読み
+           直して確かめる（IDが一致した時だけ登録済みにする）。
+           v が2でない昔の記憶（姿や名前を持っていた頃のもの）は
+           未登録扱いにして、読み直しの導線へ戻す。旧形式の
+           カード画像が残っていても、読み直しで弾かれて未登録の
+           ままになるので、街の中で詰む事はない */
         function rememberCard(card, imgSrc) {
           try {
             localStorage.setItem(CARD_STORAGE_KEY, JSON.stringify({
-              name: card.name, shape: card.shape,
-              face: card.face, clothes: card.clothes, img: imgSrc,
-              id: card.id || null
+              v: 2, id: card.id, img: imgSrc
             }));
           } catch (e) { /* おぼえられなくても、この画面では登録済みのまま */ }
         }
@@ -4861,28 +4918,10 @@ function qrDecodeImageFile(file, done) {
           try {
             saved = JSON.parse(localStorage.getItem(CARD_STORAGE_KEY));
           } catch (e) { return; }
-          if (!saved || typeof saved.img !== 'string' ||
-              saved.img.indexOf('data:image/') !== 0 ||
-              [saved.shape, saved.face, saved.clothes].some(function (v) {
-                return typeof v !== 'number' || v < 0 || v > 5;
-              })) return;
-          /* おぼえているカードがあれば、姿の絵を作る前から入れる。
-             IDを覚える前の昔の保存では id が入っていない。そのまま
-             だと、まちには入れるのにドードーブックの「いれかえる」
-             だけが、自分の子かどうか判定できず写真選択を開かずに
-             止まってしまう（ver.1.4.7まで公開版で開かなかった原因。
-             試作側は新しく読み込んだ保存にIDが入っていたので開けた）。
-             おぼえているカード画像そのものからQRを読み直してIDを
-             取り戻し、保存にも書き戻す。読み直せなかった時だけ、
-             入口で読み直してもらう案内を出す */
-          residentId = /^[0-9a-f]{32}$/.test(saved.id || '')
-            ? saved.id : null;
-          setRegisteredMode(true);
-          showCardImage(saved.img, false);
-          applyLook(saved.shape, saved.face, saved.clothes, function () {});
-          if (!residentId) recoverResidentId(saved);
-        }
-        function recoverResidentId(saved) {
+          if (!saved || saved.v !== 2 ||
+              !/^[0-9a-f]{32}$/.test(saved.id || '') ||
+              typeof saved.img !== 'string' ||
+              saved.img.indexOf('data:image/') !== 0) return;
           var blob = null;
           try {
             var comma = saved.img.indexOf(',');
@@ -4893,23 +4932,21 @@ function qrDecodeImageFile(file, done) {
               bytes[i] = bin.charCodeAt(i);
             }
             blob = new Blob([bytes], { type: mime || 'image/png' });
-          } catch (e) { blob = null; }
-          if (!blob) {
-            showCardStatus('じゅうみんカードを　よみこみなおしてね');
-            return;
-          }
+          } catch (e2) { blob = null; }
+          if (!blob) return;
           qrDecodeImageFile(blob, function (text) {
+            /* 読み直す間に別のカードが登録されていたら、そちらを
+               優先して何もしない */
+            if (hasCard) return;
             var result = text ? decodeCard(text) : null;
-            if (result && result.card && result.card.id) {
-              residentId = result.card.id;
-              rememberCard({
-                name: saved.name, shape: saved.shape,
-                face: saved.face, clothes: saved.clothes,
-                id: residentId
-              }, saved.img);
-            } else if (!residentId) {
-              showCardStatus('じゅうみんカードを　よみこみなおしてね');
+            if (!result || !result.card || result.card.id !== saved.id) {
+              return;   // 未登録のまま（読み直しの導線が出ている）
             }
+            residentId = result.card.id;
+            setRegisteredMode(true);
+            showCardImage(saved.img, false);
+            applyLook(result.card.shape, result.card.face,
+                      result.card.clothes, function () {});
           });
         }
         // カード画像をおぼえられる形にする。そのままの大きさで
@@ -5006,7 +5043,7 @@ function qrDecodeImageFile(file, done) {
                姿の絵作りやカード画像のおぼえ直しは後からで、
                どちらが失敗しても入口では止まらない */
             setRegisteredMode(true);
-            residentId = card.id || null;
+            residentId = card.id;
             showCardStatus(card.name
               ? card.name + 'でとうろくしたよ！'
               : 'とうろくしたよ！', 3000);
@@ -5069,7 +5106,7 @@ function qrDecodeImageFile(file, done) {
         document.getElementById('enterBtn').addEventListener('click',
           function () {
             if (entered) return;
-            if (!hasCard) {
+            if (!hasCard || !residentId) {
               showCardStatus('じゅうみんカードが　ないと　はいれないよ', 4000);
               return;
             }
@@ -5202,11 +5239,6 @@ function qrDecodeImageFile(file, done) {
       }
       function sliceName(v) {
         return Array.from(typeof v === "string" ? v : "").slice(0, 10).join("");
-      }
-      function wrapIndex(v, mod) {
-        var n = parseInt(v, 10);
-        if (isNaN(n)) return 0;
-        return ((n % mod) + mod) % mod;
       }
       var PLAY_LABEL = { chikara: "ちからくらべ", kake: "かけっこ", sanpo: "おさんぽ" };
       var FOOD_BY_STAT = { power: "わたあめ", speed: "ゼリー", tough: "チョコ" };
@@ -5877,7 +5909,7 @@ function qrDecodeImageFile(file, done) {
       var DOLL_JUDGE_DEF_RATE = 0.15;  // デュミナイト：目覚めた後の守りの軽減（本人の審判解放より少し強い）
       var DOLL_JUDGE_HEAL_RATE = 0.03; // デュミナイト：目覚めた後のターン終了時回復（最大HP比）
       var DOLL_DUP_STARDUST = 25;      // 同じにんぎょうをもう一度手に入れた時の変換（スターダスト。ショップのかいふく1回分）
-      function dollName(av) { return speciesName("adult", Math.floor(av / 3), av) + "くんにんぎょう"; }
+      function dollName(av) { return speciesNameById(av + 4) + "くんにんぎょう"; }
       function dollSrc(av) { return ASSET_SRC.doll[av] || ASSET_SRC.doll[0]; }
       preloadImgs([0, 1, 2, 3, 4, 5, 6, 7, 8].map(dollSrc));
       /* ================================================================
@@ -5888,7 +5920,7 @@ function qrDecodeImageFile(file, done) {
          同じものは重ねて持たず、1種類につき1つまで（手に入れた分は
          次の候補に出てこない）。ダンジョンの間ずっと効き、クリアした
          時に持っていた分はクリア証カードの左の枠に、入手順ではなく
-         この台帳の順に並ぶ（QRの中の番号は clearItemsToBytes）。
+         この台帳の順に並ぶ（思い出IDは 2000+台帳の順番。clearItemsToIds）。
          効果はステータスを上げるだけではなく、持っているだけで
          戦い方が少し変わるものにする（数字は仮置き）：
          ・はちみつ：バトルに勝った時、HPが少し回復する
@@ -5957,13 +5989,13 @@ function qrDecodeImageFile(file, done) {
           desc: "かいしんが でやすくなる" },
         { key: "danbooru", name: "ダンボールのけん", src: "data:image/png;base64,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",
           desc: "こうげきが すこし つよくなる。たまに おれてしまう" },
-        /* ぬくもりちゃんは台帳の末尾に足す（QRの番号は246。
-           既存9種類の237〜245は変えない） */
+        /* ぬくもりちゃんは台帳の末尾に足す（思い出IDは2009。
+           既存9種類の2000〜2008は変えない） */
         { key: "nukumori", name: "ぬくもりちゃん", src: "data:image/png;base64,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",
           desc: "さいだいHPが おおきく あがる" },
-        /* 新しい4種類も台帳の末尾に足す（QRの番号は247〜250。
-           既存10種類の237〜246は変えない） */
-        { key: "hoshinokame", name: "ほしのかめ", src: "data:image/png;base64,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",
+        /* 新しい4種類も台帳の末尾に足す（思い出IDは2010〜2013。
+           既存10種類の2000〜2009は変えない） */
+        { key: "hoshikame", name: "ほしのかめ", src: "data:image/png;base64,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",
           desc: "バトルが なが引くほど こうげきが つよくなる" },
         { key: "airbag", name: "おたすけエアバッグ", src: "data:image/png;base64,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",
           desc: "おおきな ダメージを 1バトルに 1かいだけ おさえる" },
@@ -5971,8 +6003,8 @@ function qrDecodeImageFile(file, done) {
           desc: "HPが はんぶん以下だと たまに ついげきが 入る" },
         { key: "bansoukou", name: "ばんそうこう", src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAAAAXNSR0IArs4c6QAAAHhlWElmTU0AKgAAAAgABQESAAMAAAABAAEAAAEaAAUAAAABAAAASgEbAAUAAAABAAAAUgEoAAMAAAABAAIAAIdpAAQAAAABAAAAWgAAAAAAAABIAAAAAQAAAEgAAAABAAKgAgAEAAAAAQAAAQCgAwAEAAAAAQAAAQAAAAAA2xj/+AAAAAlwSFlzAAALEwAACxMBAJqcGAAAABxpRE9UAAAAAgAAAAAAAACAAAAAKAAAAIAAAACAAAAGH41gZlMAAAXrSURBVHgB7NwxrhxFFEZhJ+wByfJiWB/sAomQALZBSEJISEJCgkTQqFdgqU9b17f7szSR9fdUnbr/cY315n344A8CCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIIAAAggggAACCCCAAAIIIPAZAt9+/HRsfn1me1/8rzezO9f+xQF5g6+bgAFu54Nf4yc9TMAAtwPAr/GTHiZggNsB4Nf4SQ8TMMDtAPBr/KSHCRjgdgD4NX7SwwQMcDsA/Bo/6WECBrgdAH6Nn/QwAQPcDgC/xk96mIABbgeAX+MnPUzAALcDwK/xkx4mYIDbAeDX+EkPEzDA7QDwa/ykhwkY4HYA+DV+0sMEDHA7APwaP+lhAga4HQB+jZ90JFAH8Pjnt6O8fv/lu6O8fv3+m6O86v5rvrD7GrJ1/3F8xSuBeoB1CEv5z2wp/5mt+6/5ym86X/df51c+EqgHWAeQANoNqvKv+To/cXzFK4F6gHWACIAA6gzLBwIEMPs7DatAp/N1fsLoit5BoB5gHUA3ADeAO+bYMy4SIAA3gCLxOj8Xx1bsLgL1AMvwnFk3ADeAu2bZcy4QIAA3gCLxOj8XRlbkTgL1AMvwuAF8Sj9EVdnfka/zc+cse9YFAvUA6xD5COAjwIWxFbmLAAH4CFAkXufnrjn2nIsE6gGW4TmzbgBuABdHV+wOAgTgBlAkXufnjhn2jECgHmAZHjcA/wkYRlf0DgIE4AZQJF7n544ZfvUz6gGUw7/jX/C//vjxKK/prwNv57f9/2BeXf5z8wQw+wtBCGCWPwF8bFfY7QPsBtBuUG4AyxXiBjD7L9B2gRIAAaQfR60DVD7/n1k3ADeA5RVuy3cDcAMoEq0CnxZwa88D0gRAAATwgCJf3QIBEAABXG3PA3IEQAAE8IAiX90CARAAAVxtzwNyBEAABPCAIl/dAgEQAAFcbc8DcgRAAATwgCJf3QIBEAABXG3PA3IEQAAE8IAiX90CARAAAVxtzwNyVQD1R0HL8J3Z6R8lrV/mOf77+yivyu/t5/eACrctEMDs16FL+c8sAbTza+15QJoA2gC5AbRvE07f4B5Q4bYFAiCA8jGg3kAIoPU3pwmAAAgg12jvAwiAAAhgb3/zygmAAAgg12jvAwiAAAhgb3/zygmAAAgg12jvAwiAAAhgb3/zygmAAAgg12jvAwiAAAhgb3/zygmAAAgg12jvAwiAAAhgb3/zygmAAAgg12jvAwiAAAhgb3/zyqsA6pc5ar6uf/rbfMe/fx7ptfz3CUyffy7Q9gfUAtUDrPm6fgJoX+ctt4czO33+2/ub118LVA+w5uv6CYAAcok2P6AWqBa45uv6CYAANvc3r70WqBa45uv6CYAAcok2P6AWqBa45uv6CYAANvc3r70WqBa45uv6CYAAcok2P6AWqBa45uv6CYAANvc3r70WqBa45uv6CYAAcok2P6AWqBa45uv6CYAANvc3r70WqBa45uv6CYAAcok2P6AWqBa45uv6CYAANvc3r70WqBa45uv6CYAAcok2P6AWqBa45uv6CYAANvc3r70WqBa45uv6CYAAcok2P6AWqBa45uv6CYAANvd3fO21gDW/vsD19wHE/M8//XCU17TAxwvw9gXUAtc8AbRfKFLKf2YJ4OUGqAWueQIggJdXcHb7tcA1TwAEMNuAl797LXDNEwABvLyCs9uvBa55AiCA2Qa8/N1rgWueAAjg5RWc3X4tcM0TAAHMNuDl714LXPMEQAAvr+Ds9muBa54ACGC2AS9/91rgmicAAnh5BWe3Xwtc8wRAALMNePm71wLXPAEQwMsrOLv9WuCaJwACmG3Ay9+9FrjmCYAAXl7B2e3XAtc8ARDAbAPau/8PAAD//z22HXwAAAcWSURBVO3cMY5kRRRE0XbYAxJiMawPdoGEiQHbwMTBxMTBwUHCKPhbmDMoOrPvSGW+//LdjIjKrJ6qt7fD/3351dcveb3++uVFr3/+fL3k9ffvr9fBrx9/+O4lr19/+uYlL9n7z1F7uH3OX75uIpn/CQ8x/1N7sPmftYv5n1ox/1Or+6/15zvo8Al0AwsAO4EUAIcb6PTlFwBmYD2BFACnO+jw9RcABYBqQOoPt8/5y5fNe2q7AliAdAI430NHT1AAmIG7AthfkY42zw2LLwAKANWA1N/goaNnkM17arsCWIB0BTjaPucvvgAwA3cF6ApwdAoUAAWAakDqjzbPDYuXzXtquwJYgHQFuMFFB89QAJiBuwJ0BTjY/m9vBUABoBqQ+qPNc8PiZfOe2q4AFiBdAW5w0cEzFABm4K4AXQGm9l8bWL+O+sdv37/kpe+gH93Aun8/f/vFS16q36n53kNzBahHeBWQmP+pLQDsHVj3T8z/1Kp+34MHp2tQgAWAXQE0gNSAuv/avwCY2n//Kb4KqBPA9ie9dP8KgAKAfpaqACgA5BQztt++vcB7arsCdAWQU0AngHEGFAD2q7r9FcBOIAVAAdAVAH7aW959n1p9A9D+BUABUAAUAJ/8fwE0wMb227dXgH0G0GcAcgroBDDOgAKgzwBEA2L+p7YAKAC6AnQF+OQgkPB6asf227dXgF0BugLIKaATwDgDCoCuAKIBMX9XgLH5n/ay+U9tJ4BOABICnQDGIVAAdAIQDYj5OwGMzf8eTgD6f/lVgNpfv823fgdc81vP/w4suF2CpP/nuAKoAdcCLgDsB1kKgK3/558BFADbX8RZB2gBUADQT3qtBdwJoBPA2MLWviuACbgAMH6dAMy/XF0AmIALAONXALCF7QEFgAm4ADB+BYD5l6sLABNwAWD8CgC2sD2gADABFwDGrwAw/3J1AWACLgCMXwHAFrYHFAAm4ALA+BUA5l+uLgBMwAWA8SsA2ML2gALABFwAGL8CwPzL1QWACbgAMH4FAFvYHlAAmIALAONXAJh/uboAMAEXAMavAGAL2wM0AHQD11/m0f46v/LX9eu3MXV+rVd+5p4LqhWgbuBawNpf51f+uv4C4AITywgqQDXAWsDaX+dX/rr+AkDcc0GtClANsBaw9tf5lb+uvwC4wMQyggpQDbAWsPbX+ZW/rr8AEPdcUKsCVAOsBaz9dX7lr+svAC4wsYygAlQDrAWs/XV+5a/rLwDEPRfUqgDVAGsBa3+dX/nr+guAC0wsI6gA1QBrAWt/nV/56/oLAHHPBbUqQDXAWsDaX+dX/rr+AuACE8sIKkA1wFrA2l/nV/66/gJA3HNBrQpQDbAWsPbX+ZW/rr8AuMDEMoIKUA2wFrD21/mVv66/ABD3XFCrAlQDrAWs/XV+5a/rLwAuMLGMoAJUA6wFrP11fuWv6y8AxD0X1KoA1QBrAWt/nV/56/oLgAtMvBxBBawGWtfr/Fq/nl/76/xL7df7PwK6gSqgdb3Or/Xr+bW/zp8JxwR0A1VA63qdX+vX82t/nX8s/9rrBqqA1vU6v9av59f+On8OHBPQDVQBret1fq1fz6/9df6x/GuvG6gCWtfr/Fq/nl/76/w5cExAN1AFtK7X+bV+Pb/21/nH8q+9bqAKaF2v82v9en7tr/PnwDEB3UAV0Lpe59f69fzaX+cfy7/2uoEqoHW9zq/16/m1v86fA8cEdANVQOt6nV/r1/Nrf51/LP/a6waqgNb1Or/Wr+fX/jp/DhwT0A1UAa3rdX6tX8+v/XX+sfxrrxuoAlrX6/xav55f++v8OXBMQDdQBbSu1/m1fj2/9tf5x/KvvW6gCmhdr/Nr/Xp+7a/z58DDCagA1vVr/Ov5tf+aX/3HBFRA6/oxPv49ho/Ob71/H77/WoDaf72Buv51/Zpf/ccE1gLU/mN8nQDWG1B/I6AGXNfb9F69nl/7O4GecDQBFdC6fg1/Pb/2X/Or/5iACmhdP8bXFWC9AfU3AmsDa3+b3qt1/et6J9ATjiawFqD2X8PX9a/r1/zqPyawFqD2H+PrCrDegPobATXgut6m9+r1/NrfCfSEowmogNb1a/jr+bX/ml/9xwRUQOv6Mb6uAOsNqL8RWBtY+9v0Xq3rX9c7gZ5wNIG1ALX/Gr6uf12/5lf/MYG1ALX/GF9XgPUG1D8CEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgQhEIAIRiEAEIhCBCEQgAhGIQAQiEIEIRCACEYhABCIQgf+dwL/nAdOkh3ixmAAAAABJRU5ErkJggg==",
           desc: "つぎの かいそうで すこし かいふく・じょうたいも なおる" },
-        /* 新しい4種類も台帳の末尾に足す（QRの番号は251〜254。
-           既存14種類の237〜250は変えない） */
+        /* 新しい4種類も台帳の末尾に足す（思い出IDは2014〜2017。
+           既存14種類の2000〜2013は変えない） */
         { key: "dokukinoko", name: "どくきのこ", src: "data:image/png;base64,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",
           desc: "こうげきしたとき ときどき あいてを どくに する" },
         { key: "boutukiice", name: "ぼうつきアイス", src: "data:image/png;base64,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",
@@ -6028,8 +6060,8 @@ function qrDecodeImageFile(file, done) {
       }
       /* ほしのかめの攻撃倍率：4ターン目から1ターンごとに
          GIFT_KAME_ATK_STEP ずつ上がり、上限で止まる */
-      function hoshinokameAtkRate() {
-        if (!hasGift("hoshinokame")) return 1;
+      function hoshikameAtkRate() {
+        if (!hasGift("hoshikame")) return 1;
         var steps = Math.max(0,
           giftBattleRound() - GIFT_KAME_START_ROUND + 1);
         return 1 + Math.min(GIFT_KAME_ATK_CAP, steps * GIFT_KAME_ATK_STEP);
@@ -6125,95 +6157,102 @@ function qrDecodeImageFile(file, done) {
         return parts.join(" ＋ ");
       }
 
-      /* ---- 種族名の対応表（種族名はここ一箇所だけを差し替える） ----
-         子供：childVariant は 0=ちから / 1=すばやさ / 2=じょうぶさ の分岐
-         大人：adultVariant = 子供の系統(0〜2)×3 + その段階で一番多い遊び(0=ちから/1=すばやさ/2=じょうぶさ)
-         子供は 0=チビザード（力）/ 1=コビトーン（速さ）/ 2=モフモル（丈夫さ）で確定。
-         大人は adult0＝ギガーゴン（力系統×ちからくらべ最多＝ドラゴン）と
-         adult1＝スピノーガ（力系統×かけっこ最多＝ラプトル）と
-         adult2＝ドラピアス（力系統×おさんぽ最多）と
-         adult3＝デビソード（速さ系統×ちからくらべ最多＝剣を持つ人型・戦士）と
-         adult4＝サビマル（速さ系統×かけっこ最多＝覆面の忍びのような人型・暗殺者）と
-         adult5＝デュミナイト（速さ系統×おさんぽ最多＝黒と金の鎧の騎士・盾の騎士）と
-         adult6＝ウルナイト（丈夫さ系統×かけっこ最多＝オオカミ）と
-         adult7＝モンストロ（丈夫さ系統×ちからくらべ最多＝電気を溜め込むクジラ）と
-         adult8＝モグコーン（丈夫さ系統×おさんぽ最多＝モグラ）が本番素材＋実名で確定。
-         これで大人9種すべてが本番素材＋実名になった。
-         ※モフモル系統の力／速さの行き先は、種族IDの並び（adult6／adult7）と
-         入れ替えてある：ちからくらべ最多→モンストロ(adult7)、
-         かけっこ最多→ウルナイト(adult6)。種族ID自体は変えないので、
-         既存の育成個体・図鑑登録・対戦コードの種族は化けない
-         （進化の行き先は doEvolve、基礎ステータスは baseStats が担う） */
-      var SPECIES = {
-        baby: "ベビー",
-        child: ["チビザード", "コビトーン", "モフモル"],
-        adult: [
-          "ギガーゴン", "スピノーガ", "ドラピアス",
-          "デビソード", "サビマル", "デュミナイト",
-          "ウルナイト", "モンストロ", "モグコーン"
-        ]
-      };
+      /* ---- 種族テーブル（種族の正本） ----
+         種族は統一台帳の種族IDで表す：0=ベビー、1=チビザード、
+         2=コビトーン、3=モフモル、4〜12=大人9種（従来の
+         adultVariant 0〜8 の順）、13以降=将来の大人。
+         台帳は append-only：既存のID・並びは変えず、新種族は
+         末尾に新しいIDで足す。カード（NM3-）の種族もこのIDで
+         持つ。未知の種族IDは別の種族に化けさせず、カードは
+         弾く／保存データは無効化する（av を0〜8へ寄せる・
+         巻き戻す処理は無い）。
+         各行は { id, key（技制限のキー）, stage, cv, av（従来の
+         段階・系統・大人番号。表示・性質判定の互換用で、新種族
+         では cv/av は親から導く互換値）, name, parent（親の
+         種族ID）, base（基礎ステータスの明示値） }。
+         基礎ステータスは従来の式の結果そのまま（合計は
+         赤ちゃん30／子供60／大人90。スピノーガだけ合計96）。
+         モフモル系統は ちからくらべ最多→モンストロ(id11)、
+         かけっこ最多→ウルナイト(id10) で、IDの並びとは
+         入れ替わっている（従来通り） */
+      var SPECIES_TABLE = [
+        { id: 0, key: "baby", stage: "baby", cv: 0, av: 0, name: "ベビー",
+          parent: null, base: { power: 10, speed: 10, tough: 10 } },
+        { id: 1, key: "child0", stage: "child", cv: 0, av: 0, name: "チビザード",
+          parent: 0, base: { power: 30, speed: 15, tough: 15 } },
+        { id: 2, key: "child1", stage: "child", cv: 1, av: 0, name: "コビトーン",
+          parent: 0, base: { power: 15, speed: 30, tough: 15 } },
+        { id: 3, key: "child2", stage: "child", cv: 2, av: 0, name: "モフモル",
+          parent: 0, base: { power: 15, speed: 15, tough: 30 } },
+        { id: 4, key: "adult0", stage: "adult", cv: 0, av: 0, name: "ギガーゴン",
+          parent: 1, base: { power: 54, speed: 18, tough: 18 } },
+        { id: 5, key: "adult1", stage: "adult", cv: 0, av: 1, name: "スピノーガ",
+          parent: 1, base: { power: 36, speed: 36, tough: 24 } },
+        { id: 6, key: "adult2", stage: "adult", cv: 0, av: 2, name: "ドラピアス",
+          parent: 1, base: { power: 36, speed: 18, tough: 36 } },
+        { id: 7, key: "adult3", stage: "adult", cv: 1, av: 3, name: "デビソード",
+          parent: 2, base: { power: 36, speed: 36, tough: 18 } },
+        { id: 8, key: "adult4", stage: "adult", cv: 1, av: 4, name: "サビマル",
+          parent: 2, base: { power: 18, speed: 54, tough: 18 } },
+        { id: 9, key: "adult5", stage: "adult", cv: 1, av: 5, name: "デュミナイト",
+          parent: 2, base: { power: 18, speed: 36, tough: 36 } },
+        { id: 10, key: "adult6", stage: "adult", cv: 2, av: 6, name: "ウルナイト",
+          parent: 3, base: { power: 18, speed: 36, tough: 36 } },
+        { id: 11, key: "adult7", stage: "adult", cv: 2, av: 7, name: "モンストロ",
+          parent: 3, base: { power: 36, speed: 18, tough: 36 } },
+        { id: 12, key: "adult8", stage: "adult", cv: 2, av: 8, name: "モグコーン",
+          parent: 3, base: { power: 18, speed: 18, tough: 54 } }
+      ];
+      function speciesById(id) {
+        if (typeof id !== "number" || id !== Math.floor(id)) return null;
+        for (var i = 0; i < SPECIES_TABLE.length; i++) {
+          if (SPECIES_TABLE[i].id === id) return SPECIES_TABLE[i];
+        }
+        return null;
+      }
+      /* 段階・系統・大人番号から種族ID。範囲外・組み合わせ違いは
+         寄せずに null（未知の種族として弾く側が処理する） */
+      function speciesIdFor(stage, cv, av) {
+        for (var i = 0; i < SPECIES_TABLE.length; i++) {
+          var sp = SPECIES_TABLE[i];
+          if (sp.stage !== stage) continue;
+          if (stage === "baby") return sp.id;
+          if (stage === "child" && sp.cv === cv) return sp.id;
+          if (stage === "adult" && sp.av === av) return sp.id;
+        }
+        return null;
+      }
       function speciesName(stage, cv, av) {
-        if (stage === "baby") return SPECIES.baby;
-        if (stage === "child") return SPECIES.child[cv] || SPECIES.child[0];
-        return SPECIES.adult[av] || SPECIES.adult[0];
+        var sp = speciesById(speciesIdFor(stage, cv, av));
+        return sp ? sp.name : "？？？";
+      }
+      function speciesNameById(id) {
+        var sp = speciesById(id);
+        return sp ? sp.name : "？？？";
       }
       function mySpecies() { return speciesName(S.stage, S.childVariant, S.adultVariant); }
-      /* ---- 種族ごとの基礎ステータス（セーブには持たず、種族IDから導出する） ----
-         合計は段階で固定：赤ちゃん30／子供60／大人90。配分だけが種族で違う。
-         ステータスの並びは 力(power)／速さ(speed)／丈夫さ(tough) の順で、
-         子供の系統（childVariant 0=ちから/1=すばやさ/2=じょうぶさ）と
-         大人の adultVariant（系統×3＋その段階で一番多い遊び 0=ちから/1=かけっこ/2=おさんぽ）は
-         どちらもこの並びと対応している。
-         ・赤ちゃん（共通）：10/10/10
-         ・子供：得意な系統が30、他が15/15
-         ・大人：系統＝遊びなら得意54・他18/18。系統≠遊びなら系統36・遊び36・残り18
-         ※例外：スピノーガ(adult1)は前傾姿勢になる前の微妙な強化として
-         力36／速さ36／丈夫さ24（合計96。2026-12-14、シミュレーションで
-         スピノーガ53.3%・全体47.3〜53.3%を確認して採用）
-         ※例外：モンストロ(adult7)とウルナイト(adult6)は進化位置（力／速さ）を
-         入れ替えたため、種族IDの並びとは逆に adult6＝力18／速さ36／丈夫さ36、
-         adult7＝力36／速さ18／丈夫さ36 になる（下の play の読み替え） */
-      var STAT_KEYS = ["power", "speed", "tough"];
-      function baseStats(stage, cv, av) {
-        var out = { power: 0, speed: 0, tough: 0 };
-        var i;
-        if (stage === "baby") {
-          for (i = 0; i < 3; i++) out[STAT_KEYS[i]] = 10;
-          return out;
+      /* 祖先の種族ID一覧（親→その親…） */
+      function ancestorSpeciesIds(id) {
+        var out = [], sp = speciesById(id), guard = 0;
+        while (sp && sp.parent !== null && sp.parent !== undefined && guard++ < 32) {
+          out.push(sp.parent);
+          sp = speciesById(sp.parent);
         }
-        if (stage === "child") {
-          var main = Math.max(0, Math.min(2, cv || 0));
-          for (i = 0; i < 3; i++) out[STAT_KEYS[i]] = (i === main) ? 30 : 15;
-          return out;
-        }
-        var lineage = Math.floor((av || 0) / 3) % 3; // 子供の系統
-        var play = (av || 0) % 3;                     // 大人への進化で一番多かった遊び
-        // モンストロ(adult7)とウルナイト(adult6)の入れ替え：種族IDは変えず、
-        // 基礎ステータスの配分だけ力／速さを逆にする
-        if ((av || 0) === 6) play = 1;       // ウルナイト：速さ型
-        else if ((av || 0) === 7) play = 0;  // モンストロ：力型
-        for (i = 0; i < 3; i++) out[STAT_KEYS[i]] = 18;
-        if (lineage === play) {
-          out[STAT_KEYS[lineage]] = 54;
-        } else {
-          out[STAT_KEYS[lineage]] = 36;
-          out[STAT_KEYS[play]] = 36;
-        }
-        // スピノーガ(adult1)だけ丈夫さ18→24（力36／速さ36はそのまま）
-        if ((av || 0) === 1) out.tough = 24;
         return out;
       }
-      /* 最終ステータス＝種族の基礎値＋お腹のお菓子分＋遊びボーナス（3層）。
-         S.stats はお菓子由来分だけ（1個+5・各120上限）を保持し、
-         S.playBonus は進化時に確定した遊びボーナスを保持する。ここで両方を基礎値に足す。
-         バトルと対戦コードはこの最終ステータスを使う。
-         ※ぐったりの判定（isTired）は基礎値も遊びボーナスも含めず、お菓子由来分の合計だけで行う。
-         ※進化分岐の判定も従来通り進化ポイント基準で、遊びボーナスは最終ステータス計算にのみ効く */
+      /* ---- 種族ごとの基礎ステータス（種族テーブルの明示値） ----
+         最終ステータス＝種族の基礎値＋お腹のお菓子分＋遊びボーナス。
+         バトルとカードはこの最終ステータスを使う */
+      var STAT_KEYS = ["power", "speed", "tough"];
+      function baseStats(stage, cv, av) {
+        var sp = speciesById(speciesIdFor(stage, cv, av));
+        if (!sp) return { power: 0, speed: 0, tough: 0 };
+        return { power: sp.base.power, speed: sp.base.speed,
+                 tough: sp.base.tough };
+      }
       function dexKeyFor(stage, cv, av) {
-        if (stage === "baby") return "baby";
-        if (stage === "child") return "child" + (cv || 0);
-        return "adult" + (av || 0);
+        var sp = speciesById(speciesIdFor(stage, cv, av));
+        return sp ? sp.key : "";
       }
       /* ---- 合成音（Web Audio API・音声ファイルなし） ----
          矩形波を中心にしたレトロなピコピコ音を、その場で合成して鳴らす。
@@ -8562,330 +8601,41 @@ function qrDecodeImageFile(file, done) {
         for (var i = 0; i < STICKERS.length; i++) if (STICKERS[i].key === key) return STICKERS[i];
         return null;
       }
-      function defaultCard() {
-        return { bg: "white", photo: "night", frame: null, text: null, face: "smile", stickers: [null, null, null], seals: [], clearItems: { gifts: [], dolls: [] } };
-      }
-      /* デコ設定の検証：セーブの長い形 { bg, photo, frame, text, face,
-         stickers } とバトルコードの短い形 { b, p, fr, tx, f, s } の
-         両方を受け、未知の値・壊れた形は初期値に寄せる。枠・文字が
-         無い（旧セーブ・古いコード）場合は null＝「おまかせ」になり、
-         カードの色に合わせた従来の見た目で読める。写真の旧キー
-         「sky」（そら）は今の「sora」に寄せる（色味は DECO_COLORS 側で
-         旧来のまま保ってある） */
-      function normalizeCard(c) {
-        var d = defaultCard();
-        if (!isRecord(c)) return d;
-        var bg = c.bg !== undefined ? c.bg : c.b;
-        var photo = c.photo !== undefined ? c.photo : c.p;
-        var frame = c.frame !== undefined ? c.frame : c.fr;
-        var text = c.text !== undefined ? c.text : c.tx;
-        var face = c.face !== undefined ? c.face : c.f;
-        var stickers = Array.isArray(c.stickers) ? c.stickers : (Array.isArray(c.s) ? c.s : []);
-        if (photo === "sky") photo = "sora";
-        return {
-          bg: decoKey(bg) || d.bg,
-          photo: decoKey(photo) || d.photo,
-          frame: decoKey(frame),
-          text: decoKey(text),
-          face: CARD_FACES.some(function (f) { return f.key === face; }) ? face : d.face,
-          stickers: [0, 1, 2].map(function (i) {
-            return stickerByKey(stickers[i]) ? stickers[i] : null;
-          }),
-          /* クリアの証（番号の並び）と、クリアした時に持っていた
-             おくりものと にんぎょう。シールちょうのシールとは別で、
-             その子のカードだけに付く思い出。知らない証の番号も
-             保持する。思い出を知らない古い側で保存されたカードは、
-             思い出の番号が証の並びに混ざっているので、そこから
-             拾い直して重ねる */
-          seals: normalizeSeals(c.seals),
-          clearItems: mergeClearItems(c.clearItems,
-            clearItemsFromBytes(Array.isArray(c.seals) ? c.seals : []))
-        };
-      }
-      /* ---- バトル：対戦コード ---- */
-      function monsterName(stage, cv, av) {
-        if (stage === "doll") return "にんぎょう";
-        return speciesName(stage, cv, av);
-      }
-      function monsterImg(stage, cv, av) {
-        if (stage === "doll") return "data:image/png;base64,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";
-        return monFaceSrc(stage, cv, av, "normal");
-      }
-
-      /* カード左下のQRに入れる短いコード（NM2-）。
-         昔はJSONをbase64化した長いコード（NM1-、300文字前後）を
-         そのままQRにしていたため、モジュールが61×61と細かくなり、
-         保存画像（QRの1マス約3px）をLINE等で縮小・JPEG圧縮すると
-         読み取れなかった。そこで中身をバイト列に詰めて短くし
-         （ふだんは30〜50文字、名前10文字＋じぶんの色4つでも
-         100文字未満）、QRのモジュールを大きくした。
-         並びは [段階・系統 1バイト][強さ3つ 各2バイト（×100）]
-         [わざ2つ 各1バイト][表情 1バイト][色4つ]
-         [シール3つ 各1バイト][名前（UTF-8、残り全部）]。
-         色は 0=おまかせ、1〜=候補色の番号、255=じぶんの色（RGB 3バイト）。
-         わざ・シール・色・表情はキーそのものではなく下の表の番号で
-         持つ。表の並び自体が形式なので、並び替えや途中への挿入は
-         せず、新しいものは末尾に足すこと（表に無い新しいキーは、
-         わざは初期わざ・シールは無し・色はじぶんの色として
-         書き出され、古いバージョンでも壊れずに読める）。
-         クリアの証（クリアシール）は名前の後ろに
-         [0][証の番号…] を足して持つ。クリアした時に持っていた
-         おくりものと にんぎょうも、同じ並びの中に192以上の
-         番号で持つ（clearItemsToBytes。証の番号は191以下）。
-         発行した人のプレイヤーID（じゅうみんカード CHC1- のIDと
-         同じ16バイト）は、その後ろに [255][ID 16バイト] を足して
-         持つ（255は証にも思い出にも使わない区切り。モンスター
-         ルーム側の発行と同形式）。証も思い出も無い時は
-         [名前][0][255][ID] になる。さらに持ち主のじゅうみん名が
-         その後ろに [0][名前（UTF-8）] で付く（カード表示の
-         「○○の［種族名］」用）。ただし、ほしのダンジョン側が
-         発行した証カードには、区切りの0が無く
-         [255][ID][名前（UTF-8）] と直接名前が続くものがある。
-         読む時は255の区切りから16バイトを固定長で切り取り、
-         その後ろは区切りの0があっても無くても名前として読む
-         （decodeQrCode。名前が付いた新しいカードを、末尾
-         16バイトだけを見る古い読み方や、区切りの0がある時
-         だけIDを読む読み方で読むとIDが取れず、自分の子でも
-         「いっしょに いけない」になってしまう）
-         ベビーは1匹で、ダンジョンでは自分の子だけが戦うので、
-         あいぼうにできるのは、入口で登録したじゅうみんカードと
-         IDが一致するカードだけ。友達の子と、IDの無い古いカードは
-         あいぼうにできない（モンスタールームの中では今まで通り）。
-         証も思い出もIDも無いカードは今までとまったく同じ並びなので、
-         既存のカードは変わらない。
-         証付きカードを証を知らない古いモンスタールームで読むと、
-         名前の後ろの見えない文字として無視され、その子自体は
-         名前・強さ・わざ・デコそのままに読み込める（証と
-         思い出だけが見えない）。思い出を知らない側でも、その
-         番号は知らない証として保持され、カードを作り直す時に
-         そのまま書き戻されるので、後で対応した側で読めば
-         思い出はそのまま見える。証と
-         思い出を知っている側（このダンジョンと、対応した
-         モンスタールーム）は、証を写真枠の右上の角に、おくりもの
-         →にんぎょうを写真の左の枠にそろえて並べ、カードを
-         作り直す時も番号をそのまま書き戻すので、証と思い出は
-         その子のカードに残り続ける。
-         絵そのものはQRに入れない：描き替えたら各作品の
-         kira_sticker.png を差し替えるだけで、発行済みの
-         カードも新しい絵で表示される（番号は変えないこと） */
-      /* クリアの証の台帳：番号が形式そのものなので、並び替え・
-         番号の付け替えはせず、新しい証は末尾に新しい番号で足す。
-         絵は src の1枚だけ（256×256・透過）。描き替える時は
-         そのファイルを差し替える。知らない番号の証は絵を出さず、
-         番号だけ保持して書き戻す（将来の証を古い側で読んでも
-         消えないため） */
-      /* ほしのダンジョンの王冠は3種：1かいそうのボスで きん（id 1。
-         今までのクリアシールそのものなので、発行済みのカードも
-         そのまま きんの おうかんとして読める）、2かいそうで
-         プラチナ（id 2）、3かいそうで ダイヤモンド（id 3）。
-         王冠は進めた階層に応じて豪華になる1つの証なので、
-         カードに付くのは一番豪華なものだけ（下の
-         cardWithCrownSeal が付け替え、格下では上書きしない）。
-         絵は本人の きん／プラチナ／ダイヤモンドの おうかん */
-      var CLEAR_SEALS = [
-        { id: 1, key: "dungeonClear1", name: "きんの おうかん",
-          src: "data:image/png;base64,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" },
-        { id: 2, key: "dungeonClear2", name: "プラチナの おうかん",
-          src: "data:image/png;base64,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" },
-        { id: 3, key: "dungeonClear3", name: "ダイヤモンドの おうかん",
-          src: "data:image/png;base64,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" }
-      ];
-      var DUNGEON_CLEAR_SEAL_ID = 1;
-      var DUNGEON_CROWN_SEAL_IDS = [1, 2, 3]; // 階層1〜3の王冠（番号順＝豪華さ順）
-      var DUNGEON_FLOORS = 3; // ダンジョンは3階層（5階層は長すぎるので3つ）
-      function crownSealIdForFloor(floor) {
-        return DUNGEON_CROWN_SEAL_IDS[floor - 1] || null;
-      }
-      function crownSealForFloor(floor) {
-        return sealById(crownSealIdForFloor(floor));
-      }
-      preloadImgs(CLEAR_SEALS.map(function (seal) { return seal.src; }));
-      function sealById(id) {
-        for (var i = 0; i < CLEAR_SEALS.length; i++) {
-          if (CLEAR_SEALS[i].id === id) return CLEAR_SEALS[i];
-        }
-        return null;
-      }
-      /* 証番号の並びの検証：1〜191の整数だけ、重複なし・番号順。
-         知らない番号も落とさない（上の理由）。192以上はクリアの
-         思い出（おくりものと にんぎょう）の番号なので、証には
-         混ぜない（下の CLEAR_ITEM_*） */
-      function normalizeSeals(v) {
-        var out = [];
-        if (Array.isArray(v)) {
-          v.forEach(function (n) {
-            n = parseInt(n, 10);
-            if (n >= 1 && n <= 191 && out.indexOf(n) < 0) out.push(n);
-          });
-        }
-        return out.sort(function (a, b) { return a - b; }).slice(0, 16);
-      }
-      /* クリアした時に持っていた おくりものと にんぎょう（クリアの
-         思い出）：証と一緒に、その子のカードだけに付く。合わせて
-         6個を超えた時は発行画面で飾る6個を選んでもらい、選ばれた
-         分だけがここに入る（CLEAR_ITEM_LIMIT のコメント参照）。
-         シールちょうには載せず、所持や解禁にもならず、デコ編集で
-         貼る・はがす事もできない。形は
-         { gifts: ["hachimitsu", ...], dolls: [大人の番号, ...] } で、
-         おくりものは18種類（DUNGEON_GIFTS）のキーが1種類につき
-         1つまで。並びは入手順によらず台帳の順、にんぎょうは
-         図鑑の順（モンストロ adult7 がウルナイト adult6 より先）に
-         そろえるので、同じ組み合わせはどのカードでも同じ並びになる。
-         QRでは名前の後ろの証の並びの中に、192以上の番号で持つ
-         （clearItemsToBytes）。証の番号は191以下に限るので、
-         新しい証を足す時も192以上は使わないこと。
-         旧おくりもの（ステータス系統 power／speed／tough の個数）で
-         発行したカードもそのまま読めるよう、旧キーは個数ぶん残し、
-         番号も旧来の割り当て（201〜236）のまま書き戻す。
-         新しい18種類は237〜254（台帳の順。ぬくもりちゃんは246、
-         ほしのかめ247／おたすけエアバッグ248／ついげきミサイル249／
-         ばんそうこう250／どくきのこ251／ぼうつきアイス252／
-         でんきむし253／おとくチケット254）。番号は1バイトなので
-         255までで、この形で足せるおくりものはあと1種類まで。この番号と絵は
-         モンスタールーム側でも同じ台帳で読む必要がある
-         （対応していない側では、番号は知らない証として保持され、
-         その子自体はそのまま読み込める） */
-      var CLEAR_DOLL_ORDER = [0, 1, 2, 3, 4, 5, 7, 6, 8];
-      var CLEAR_ITEM_DOLL_BASE = 192; // + 大人の番号0〜8（192〜200）
-      var CLEAR_ITEM_GIFT_BASE = 201; // 旧おくりもの：+ 系統0〜2×12 + (個数1〜12 −1)（201〜236）
-      var CLEAR_ITEM_GIFT_MAX = 12;
-      var CLEAR_ITEM_GIFT10_BASE = 237; // 新おくりもの18種類：+ 台帳の順0〜17（237〜254。名前の10は旧来のまま）
-      function normalizeClearItems(v) {
-        var gifts = [], dolls = [];
-        if (isRecord(v)) {
-          if (Array.isArray(v.gifts)) {
-            /* 旧おくりもの（系統の個数）は前に、新しい18種類は
-               台帳の順に後ろへそろえる */
-            STAT_KEYS.forEach(function (key) {
-              var n = v.gifts.filter(function (k) { return k === key; }).length;
-              for (var i = 0; i < Math.min(n, CLEAR_ITEM_GIFT_MAX); i++) {
-                gifts.push(key);
-              }
-            });
-            GIFT_KEYS.forEach(function (key) {
-              if (v.gifts.indexOf(key) >= 0) gifts.push(key);
-            });
-          }
-          if (Array.isArray(v.dolls)) {
-            v.dolls.forEach(function (av) {
-              av = parseInt(av, 10);
-              if (av >= 0 && av <= 8 && dolls.indexOf(av) < 0) dolls.push(av);
-            });
-            dolls.sort(function (a, b) {
-              return CLEAR_DOLL_ORDER.indexOf(a) - CLEAR_DOLL_ORDER.indexOf(b);
-            });
-          }
-        }
-        return { gifts: gifts, dolls: dolls };
-      }
-      /* 2つの思い出を重ねる（カードに保存されていた分と、証の
-         並びから拾い直した分が両方ある時用。旧おくりものは
-         多い方、新しい18種類とにんぎょうは合わせた分を残す） */
-      function mergeClearItems(a, b) {
-        var x = normalizeClearItems(a), y = normalizeClearItems(b);
-        var gifts = [];
-        STAT_KEYS.forEach(function (key) {
-          var n = Math.max(
-            x.gifts.filter(function (k) { return k === key; }).length,
-            y.gifts.filter(function (k) { return k === key; }).length);
-          for (var i = 0; i < n; i++) gifts.push(key);
-        });
-        return normalizeClearItems({
-          gifts: gifts.concat(
-            x.gifts.filter(function (k) { return GIFT_KEYS.indexOf(k) >= 0; }),
-            y.gifts.filter(function (k) { return GIFT_KEYS.indexOf(k) >= 0; })),
-          dolls: x.dolls.concat(y.dolls)
-        });
-      }
-      /* 思い出をQRの番号の並びにする。「どの番号があるか」だけで
-         表す形（にんぎょうは1体1番号、旧おくりものは系統ごとの
-         個数を1番号、新しい18種類は1種類1番号）なので、思い出を
-         知らない古い側で知らない証として並び替え・重複落としを
-         されても壊れず、そのまま書き戻されて残る */
-      function clearItemsToBytes(items) {
-        var it = normalizeClearItems(items);
-        var bytes = it.dolls.map(function (av) {
-          return CLEAR_ITEM_DOLL_BASE + av;
-        });
-        STAT_KEYS.forEach(function (key, idx) {
-          var n = it.gifts.filter(function (k) { return k === key; }).length;
-          if (n > 0) {
-            bytes.push(CLEAR_ITEM_GIFT_BASE + idx * CLEAR_ITEM_GIFT_MAX + (n - 1));
-          }
-        });
-        GIFT_KEYS.forEach(function (key, idx) {
-          if (it.gifts.indexOf(key) >= 0) {
-            bytes.push(CLEAR_ITEM_GIFT10_BASE + idx);
-          }
-        });
-        return bytes.sort(function (a, b) { return a - b; });
-      }
-      function clearItemsFromBytes(bytes) {
-        var dolls = [], counts = [0, 0, 0], giftNew = [];
-        (Array.isArray(bytes) ? bytes : []).forEach(function (b) {
-          b = parseInt(b, 10);
-          if (b >= CLEAR_ITEM_DOLL_BASE && b < CLEAR_ITEM_GIFT_BASE) {
-            dolls.push(b - CLEAR_ITEM_DOLL_BASE);
-          } else if (b >= CLEAR_ITEM_GIFT_BASE &&
-                     b < CLEAR_ITEM_GIFT_BASE + 3 * CLEAR_ITEM_GIFT_MAX) {
-            var idx = b - CLEAR_ITEM_GIFT_BASE;
-            var stat = Math.floor(idx / CLEAR_ITEM_GIFT_MAX);
-            counts[stat] = Math.max(counts[stat],
-              idx % CLEAR_ITEM_GIFT_MAX + 1);
-          } else if (b >= CLEAR_ITEM_GIFT10_BASE &&
-                     b < CLEAR_ITEM_GIFT10_BASE + GIFT_KEYS.length) {
-            giftNew.push(GIFT_KEYS[b - CLEAR_ITEM_GIFT10_BASE]);
-          }
-        });
-        var gifts = [];
-        STAT_KEYS.forEach(function (key, idx) {
-          for (var i = 0; i < counts[idx]; i++) gifts.push(key);
-        });
-        return normalizeClearItems({ gifts: gifts.concat(giftNew), dolls: dolls });
-      }
-      /* 名前の後ろの並びを、証（191以下）とクリアの思い出
-         （192以上）に分ける */
-      function splitSealTail(bytes) {
-        return { seals: normalizeSeals(bytes),
-                 clearItems: clearItemsFromBytes(bytes) };
-      }
-
-      /* カードに付いている一番豪華な王冠の番号（無ければ null）。
-         複数の王冠が付いたカードでも、見せるのは一番豪華なものだけ */
-      function highestCrownSealId(card) {
-        var seals = normalizeSeals(card && card.seals);
-        var best = null;
-        DUNGEON_CROWN_SEAL_IDS.forEach(function (id) {
-          if (seals.indexOf(id) >= 0) best = id;
-        });
-        return best;
-      }
-      /* 王冠を付け替えた写しを返す。王冠は1つだけ付け、既に
-         もっと豪華な王冠が付いている子は格下げしない
-         （ダイヤモンドの子が1かいそうで帰っても、そのまま）。
-         王冠以外の証はそのまま残る */
-      function cardWithCrownSeal(card, sealId) {
-        var c = normalizeCard(card);
-        var best = Math.max(highestCrownSealId(c) || 0, sealId || 0);
-        c.seals = normalizeSeals(c.seals.filter(function (id) {
-          return DUNGEON_CROWN_SEAL_IDS.indexOf(id) < 0;
-        }).concat(best ? [best] : []));
-        return c;
-      }
-      var QR_MOVE_KEYS = ["taiatari", "omoikkiri", "hitoyasumi",
+      /* ---- カード形式の台帳と共通部品（CHC2-／NM3-） ----
+         じゅうみんカードは CHC2-（入口側で読む）、モンスター
+         カードは NM3-。旧形式（CHC1-／NM1-／NM2-）は読まない
+         （化けさせず既存の文言で弾く。本人の決定で、旧カードは
+         保存し直しが必要）。
+         本体はバイト列を base64url（パディング無し、読み側は
+         パディング付きも可。アルファベット外の文字・長さ%4=1は
+         拒否）で符号化し、バイト列は TLV の繰り返し：
+           [タグ1バイト][長さ: unsigned LEB128 varint][値]
+         varint は unsigned LEB128（書き側は最小の形、読み側は
+         冗長な形も可。8バイト超・安全な整数超は拒否）。同じ
+         既知タグが複数あれば最後のものが勝つ。知らないタグは
+         読み飛ばして順番通りに保持し、再発行時に既知タグの
+         後ろへ書き戻す（128以上は将来拡張用に予約、128未満の
+         未知タグも同じく保持する）。長さ超過・varint の切れ・
+         必須タグの欠け・既知タグの長さ違い・UTF-8 の壊れは
+         カードごと拒否する。
+         増えるものは全て append-only の台帳＋安定IDで表す：
+         台帳の並び自体が形式なので、並び替え・途中挿入はせず、
+         新しいものは末尾に足す。IDは並び順に1から割り当てる
+         （0は「なし／空き」用に予約。おくりものシールは
+         シール台帳の61以降に、まちやくば／ダンジョンと同順で
+         足す）。未知のIDは表示では既定へ寄せ、保持できるもの
+         （シール・思い出・王冠）は元の値を保持して書き戻す */
+      var MOVE_LEDGER_KEYS = ["taiatari", "omoikkiri", "hitoyasumi",
         "harikiru", "miwomamoru", "shuuchuu", "tataku", "kirisaku",
         "kamitsuku", "fumitsukeru", "tsuranuku", "issen", "iaigiri",
         "otakebi", "dokunotsume", "koorinotsume", "kaen", "ankoku",
-        "ikazuchi", "inemuri",
-        /* れんぞくぎりは末尾に追加（既存の番号は変えない。古い版では
-           初期わざとして読まれる） */
-        "renzokugiri"];
-      var QR_COLOR_KEYS = ["white", "sakura", "sora", "mint", "lemon",
+        "ikazuchi", "inemuri", "renzokugiri"];
+      var FACE_LEDGER_KEYS = ["normal", "smile", "open", "closed", "tired"];
+      var COLOR_LEDGER_KEYS = ["white", "sakura", "sora", "mint", "lemon",
         "lavender", "aka", "ao", "midori", "murasaki", "pink",
         "orange", "kiiro", "night", "kuro", "sunset", "meadow",
         "mizuiro", "grape", "yozora"];
-      var QR_FACE_KEYS = ["normal", "smile", "open", "closed", "tired"];
-      var QR_STICKER_KEYS = ["menuAsobi", "menuOkashi", "menuBattle",
+      var STICKER_LEDGER_KEYS = ["menuAsobi", "menuOkashi", "menuBattle",
         "playDoll", "playKakekko", "playOsampo", "wataame", "jelly",
         "choco", "recNight", "recNoon", "recSuteki", "recObake",
         "recTanoshii", "recAdult0", "recAdult1", "recAdult2",
@@ -8896,212 +8646,689 @@ function qrDecodeImageFile(file, done) {
         "mon_adult0", "mon_adult1", "mon_adult2", "mon_child1",
         "mon_adult3", "mon_adult4", "mon_adult5", "mon_child2",
         "mon_adult7", "mon_adult6", "mon_adult8",
-        /* ガチャ専用シールは末尾に追加（既存の番号は変えない） */
         "gachaMachine", "gachaHoshikuzu", "gachaCapsuleRed",
         "gachaCapsuleBlue", "gachaCapsuleYellow", "gachaCapsuleGreen",
         "gachaCapsulePurple", "gachaKoori", "gachaMokumokumo",
         "gachaDoku", "gachaKurayami", "gachaShibire", "gachaYakedo",
         "gachaLightOn", "gachaLightOff"];
+      function ledgerId(keys, key) {
+        var i = keys.indexOf(key);
+        return i < 0 ? 0 : i + 1;
+      }
+      function ledgerKey(keys, id) {
+        return (typeof id === "number" && id >= 1 && id <= keys.length)
+          ? keys[id - 1] : null;
+      }
+      /* unsigned LEB128 varint の符号化（最小の形で書く） */
+      function varintBytes(n) {
+        var v = Math.max(0, Math.floor(Number(n) || 0));
+        var out = [];
+        do {
+          var b = v % 128;
+          v = Math.floor(v / 128);
+          out.push(v > 0 ? b + 128 : b);
+        } while (v > 0);
+        return out;
+      }
+      /* bytes[pos] から varint を読む。{ value, next } か、切れて
+         いる・長すぎる（8バイト超）・安全な整数を超える時は null。
+         冗長な形（先行ゼロ群）も読めるが、書き直す時は最小の形になる */
+      function readVarint(bytes, pos) {
+        var value = 0, mult = 1, i = pos;
+        while (i < bytes.length && i - pos < 8) {
+          var b = bytes[i++];
+          value += (b & 127) * mult;
+          if (value > 9007199254740991) return null;
+          if (!(b & 128)) return { value: value, next: i };
+          mult *= 128;
+        }
+        return null;
+      }
+      /* 値の中身が varint の並びだけか確かめて、数値の配列にする。
+         1つでも壊れていれば null */
+      function varintList(bytes) {
+        var out = [], pos = 0;
+        while (pos < bytes.length) {
+          var r = readVarint(bytes, pos);
+          if (!r) return null;
+          out.push(r.value);
+          pos = r.next;
+        }
+        return out;
+      }
+      function tlvField(tag, body) {
+        return [tag].concat(varintBytes(body.length), body);
+      }
+      /* TLV の並びを読む。knownTags にあるタグは fields[tag] へ
+         （複数あれば最後が勝つ）、無いタグは extra へ順番通りに
+         保持する。形が壊れていれば null */
+      function tlvParse(bytes, knownTags) {
+        var fields = {}, extra = [], pos = 0;
+        while (pos < bytes.length) {
+          var tag = bytes[pos++];
+          var len = readVarint(bytes, pos);
+          if (!len) return null;
+          pos = len.next;
+          if (pos + len.value > bytes.length) return null;
+          var body = bytes.slice(pos, pos + len.value);
+          pos += len.value;
+          if (knownTags.indexOf(tag) >= 0) fields[tag] = body;
+          else extra.push({ tag: tag, bytes: body });
+        }
+        return { fields: fields, extra: extra };
+      }
+      /* 保持する未知タグの検証（保存データ用）。既知タグと
+         重なるものは落とし、病的な大きさだけ寄せる */
+      function normalizeExtraTags(v, knownTags) {
+        var out = [], total = 0;
+        if (Array.isArray(v)) {
+          v.forEach(function (e) {
+            if (!isRecord(e) || out.length >= 64) return;
+            var tag = parseInt(e.tag, 10);
+            if (isNaN(tag) || tag < 0 || tag > 255 ||
+                knownTags.indexOf(tag) >= 0 || !Array.isArray(e.bytes)) return;
+            var bytes = e.bytes.slice(0, 4096).map(function (b) {
+              b = parseInt(b, 10);
+              return isNaN(b) ? 0 : Math.max(0, Math.min(255, b));
+            });
+            total += bytes.length;
+            if (total > 8192) return;
+            out.push({ tag: tag, bytes: bytes });
+          });
+        }
+        return out;
+      }
+      function utf8ToBytes(str) {
+        var bin = unescape(encodeURIComponent(String(str == null ? "" : str)));
+        var out = [];
+        for (var i = 0; i < bin.length; i++) out.push(bin.charCodeAt(i));
+        return out;
+      }
+      /* UTF-8 バイト列を文字列へ。壊れていれば null */
+      function bytesToUtf8(bytes) {
+        var bin = "";
+        bytes.forEach(function (b) { bin += String.fromCharCode(b); });
+        try { return decodeURIComponent(escape(bin)); }
+        catch (e) { return null; }
+      }
+      function bytesToBase64Url(bytes) {
+        var bin = "";
+        bytes.forEach(function (b) { bin += String.fromCharCode(b); });
+        return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
+          .replace(/=+$/, "");
+      }
+      /* base64url（パディング無し。付いていても読む）をバイト列へ。
+         アルファベット外の文字・長さが不正な形は null */
+      function base64UrlToBytes(str) {
+        var b64 = String(str).replace(/-/g, "+").replace(/_/g, "/");
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) return null;
+        b64 = b64.replace(/=+$/, "");
+        if (b64.length % 4 === 1) return null;
+        while (b64.length % 4) b64 += "=";
+        var bin;
+        try { bin = atob(b64); } catch (e) { return null; }
+        var out = [];
+        for (var i = 0; i < bin.length; i++) out.push(bin.charCodeAt(i));
+        return out;
+      }
+      /* uint16 LE の並び（シール・思い出の安定ID） */
+      function uint16ListBytes(ids) {
+        var out = [];
+        ids.forEach(function (id) {
+          var n = Math.max(0, Math.min(65535, Math.floor(Number(id) || 0)));
+          out.push(n & 255, (n >> 8) & 255);
+        });
+        return out;
+      }
+      function uint16ListFromBytes(bytes) {
+        if (bytes.length % 2 !== 0) return null;
+        var out = [];
+        for (var i = 0; i < bytes.length; i += 2) {
+          out.push(bytes[i] | (bytes[i + 1] << 8));
+        }
+        return out;
+      }
+      var NM3_KNOWN_TAGS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+      var CHC2_KNOWN_TAGS = [1, 2, 3, 4, 5, 6];
 
-      /* 発行した人のプレイヤーID（16バイト）の検証。
-         バイト列の形と、32文字の16進文字列の形の両方を受ける。
-         形が違えば null（＝IDの無いカードとして扱う） */
-      function sanitizeOwnerId(v) {
-        if (typeof v === "string" && /^[0-9a-fA-F]{32}$/.test(v)) {
-          var out = [];
-          for (var i = 0; i < 16; i++) {
-            out.push(parseInt(v.slice(i * 2, i * 2 + 2), 16));
+      /* ---- クリアの証（王冠）とクリアの思い出 ----
+         ダンジョン等をクリアした子のカードだけに付く思い出で、
+         シールちょうのシール（STICKERS）とは別。シールちょうには
+         載せず、所持や解禁にもならず、貼る・はがす事もできない。
+         カードのデータでは card.crown（王冠の番号）と
+         card.clearItems（おくりものと にんぎょう）と
+         card.clearItemRawIds（知らない思い出IDの保持）で持ち、
+         絵は台帳で引く。QR（NM3-）では王冠はタグ9の varint、
+         思い出はタグ10の uint16 LE 安定IDの並びで持つ：
+           にんぎょう = 1000 + 種族ID（大人9種は1004〜1012。
+             将来の大人も同じ式で末尾へ増える）
+           おくりもの = 2000 + 台帳（DUNGEON_GIFTS）の順番0〜
+             （現在の18種は2000〜2017。新しいおくりものは
+             台帳の末尾に足し、2000+順番で増える）
+         知らない思い出ID・知らない王冠番号は絵を出さず、番号だけ
+         保持して書き戻す（将来の思い出を古い側で読んでも消えない）。
+         絵は src の1枚だけ（256×256・透過）で、描き替える時は
+         そのファイルを差し替える（番号を変えなければ、発行済みの
+         カードも新しい絵で表示される） */
+      /* 王冠は3種：1=きん（1かいそう）／2=プラチナ（2かいそう）／
+         3=ダイヤモンド（3かいそう）。0=なし。将来の王冠は4以降に
+         足す。王冠は進めた階層に応じて豪華になる1つの証なので、
+         カードに付くのは一番豪華なものだけ（ダンジョン側も
+         付け替えで1つだけにし、格下では上書きしない） */
+      var CLEAR_SEALS = [
+        { id: 1, key: "dungeonClear1", name: "きんの おうかん",
+          src: "data:image/png;base64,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" },
+        { id: 2, key: "dungeonClear2", name: "プラチナの おうかん",
+          src: "data:image/png;base64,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" },
+        { id: 3, key: "dungeonClear3", name: "ダイヤモンドの おうかん",
+          src: "data:image/png;base64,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" }
+      ];
+      preloadImgs(CLEAR_SEALS.map(function (seal) { return seal.src; }));
+      function sealById(id) {
+        for (var i = 0; i < CLEAR_SEALS.length; i++) {
+          if (CLEAR_SEALS[i].id === id) return CLEAR_SEALS[i];
+        }
+        return null;
+      }
+      /* 王冠番号の検証：0以上の整数。知らない番号（4以上）も
+         落とさず保持する（絵は出ない） */
+      function normalizeCrown(v) {
+        var n = parseInt(v, 10);
+        return isNaN(n) || n < 0 ? 0 : Math.min(9999999, n);
+      }
+      /* クリアした時に持っていた おくりものと にんぎょう（クリアの
+         思い出）：証と一緒に、その子のカードだけに付く。
+         形は { gifts: ["hachimitsu", ...], dolls: [種族ID, ...] } で、
+         おくりものは台帳のキーが1種類につき1つまで、にんぎょうは
+         大人の種族IDが1体につき1つまで。並びは入手順によらず
+         おくりものは台帳の順、にんぎょうは図鑑の順（モンストロ
+         id11 がウルナイト id10 より先）にそろえるので、同じ
+         組み合わせはどのカードでも同じ並びになる。
+         カードの左の枠に飾れるのは、おくりものと にんぎょうを
+         合わせて6個まで。6個を超えるカードを読み込んだ時は、
+         データはそのまま残し、表示だけ6個に絞る
+         （displayedClearItems） */
+      var CLEAR_ITEM_LIMIT = 6;
+      var CLEAR_DOLL_ORDER = [4, 5, 6, 7, 8, 9, 11, 10, 12]; // 大人の種族ID・図鑑順
+      var CLEAR_ITEM_DOLL_BASE = 1000; // + 種族ID
+      var CLEAR_ITEM_GIFT_BASE = 2000; // + おくりもの台帳の順番
+      function normalizeClearItems(v) {
+        var gifts = [], dolls = [];
+        if (isRecord(v)) {
+          if (Array.isArray(v.gifts)) {
+            GIFT_KEYS.forEach(function (key) {
+              if (v.gifts.indexOf(key) >= 0) gifts.push(key);
+            });
           }
-          return out;
+          if (Array.isArray(v.dolls)) {
+            v.dolls.forEach(function (id) {
+              var sp = speciesById(parseInt(id, 10));
+              if (sp && sp.stage === "adult" && dolls.indexOf(sp.id) < 0) {
+                dolls.push(sp.id);
+              }
+            });
+            dolls.sort(function (a, b) {
+              var ia = CLEAR_DOLL_ORDER.indexOf(a);
+              var ib = CLEAR_DOLL_ORDER.indexOf(b);
+              if (ia < 0) ia = CLEAR_DOLL_ORDER.length + a;
+              if (ib < 0) ib = CLEAR_DOLL_ORDER.length + b;
+              return ia - ib;
+            });
+          }
         }
-        if (!Array.isArray(v) || v.length !== 16) return null;
-        var bytes = [];
-        for (var j = 0; j < 16; j++) {
-          var n = Math.floor(Number(v[j]));
-          if (!(n >= 0 && n <= 255)) return null;
-          bytes.push(n);
+        return { gifts: gifts, dolls: dolls };
+      }
+      /* 知らない思い出IDの保持：知っているID（にんぎょう・
+         おくりもの）は clearItems 側で持つので、ここには
+         知らないIDだけを重複なし・番号順で残す */
+      function normalizeClearItemRawIds(v) {
+        var out = [];
+        if (Array.isArray(v)) {
+          v.forEach(function (n) {
+            n = parseInt(n, 10);
+            if (n >= 1 && n <= 65535 && out.indexOf(n) < 0 &&
+                !clearItemIdKnown(n)) out.push(n);
+          });
         }
-        return bytes;
+        return out.sort(function (a, b) { return a - b; }).slice(0, 64);
+      }
+      function clearItemIdKnown(id) {
+        if (id >= CLEAR_ITEM_DOLL_BASE &&
+            id < CLEAR_ITEM_DOLL_BASE + 1000) {
+          var sp = speciesById(id - CLEAR_ITEM_DOLL_BASE);
+          return !!(sp && sp.stage === "adult");
+        }
+        return id >= CLEAR_ITEM_GIFT_BASE &&
+          id < CLEAR_ITEM_GIFT_BASE + GIFT_KEYS.length;
+      }
+      /* カードに飾って見せる分だけを、合わせて6個までに絞る。
+         6個を超えるカードでは、おくりものと にんぎょうを
+         交互に1つずつ選ぶ（おくりものから始めるので、両方
+         そろっていれば3個ずつになる）。先頭6個をそのまま取ると
+         にんぎょうがほとんど残らなくなるため。片方が尽きたら
+         残りはもう片方で埋める。それぞれの中の順番は
+         normalizeClearItems の並びのまま。元のデータは変えない */
+      function displayedClearItems(v) {
+        var items = normalizeClearItems(v);
+        if (items.gifts.length + items.dolls.length <= CLEAR_ITEM_LIMIT) {
+          return items;
+        }
+        var gifts = [], dolls = [], gi = 0, di = 0;
+        while (gifts.length + dolls.length < CLEAR_ITEM_LIMIT &&
+               (gi < items.gifts.length || di < items.dolls.length)) {
+          if (gi < items.gifts.length &&
+              gifts.length + dolls.length < CLEAR_ITEM_LIMIT) {
+            gifts.push(items.gifts[gi]);
+            gi++;
+          }
+          if (di < items.dolls.length &&
+              gifts.length + dolls.length < CLEAR_ITEM_LIMIT) {
+            dolls.push(items.dolls[di]);
+            di++;
+          }
+        }
+        return { gifts: gifts, dolls: dolls };
+      }
+      /* 思い出を安定IDの並びにする（知らないIDの保持分も含む）。
+         番号順にそろえるので、同じ思い出はどのカードでも同じ並び */
+      function clearItemsToIds(items, rawIds) {
+        var it = normalizeClearItems(items);
+        var ids = it.dolls.map(function (id) {
+          return CLEAR_ITEM_DOLL_BASE + id;
+        });
+        GIFT_KEYS.forEach(function (key, idx) {
+          if (it.gifts.indexOf(key) >= 0) {
+            ids.push(CLEAR_ITEM_GIFT_BASE + idx);
+          }
+        });
+        normalizeClearItemRawIds(rawIds).forEach(function (id) {
+          if (ids.indexOf(id) < 0) ids.push(id);
+        });
+        return ids.sort(function (a, b) { return a - b; });
+      }
+      /* 安定IDの並びを思い出へ戻す。知らないIDは rawIds へ保持する */
+      function clearItemsFromIds(ids) {
+        var gifts = [], dolls = [], rawIds = [];
+        (Array.isArray(ids) ? ids : []).forEach(function (id) {
+          id = parseInt(id, 10);
+          if (isNaN(id) || id < 1 || id > 65535) return;
+          if (id >= CLEAR_ITEM_DOLL_BASE &&
+              id < CLEAR_ITEM_DOLL_BASE + 1000 &&
+              speciesById(id - CLEAR_ITEM_DOLL_BASE) &&
+              speciesById(id - CLEAR_ITEM_DOLL_BASE).stage === "adult") {
+            dolls.push(id - CLEAR_ITEM_DOLL_BASE);
+          } else if (id >= CLEAR_ITEM_GIFT_BASE &&
+                     id < CLEAR_ITEM_GIFT_BASE + GIFT_KEYS.length) {
+            gifts.push(GIFT_KEYS[id - CLEAR_ITEM_GIFT_BASE]);
+          } else if (rawIds.indexOf(id) < 0) {
+            rawIds.push(id);
+          }
+        });
+        return {
+          clearItems: normalizeClearItems({ gifts: gifts, dolls: dolls }),
+          rawIds: normalizeClearItemRawIds(rawIds)
+        };
+      }
+      function defaultCard() {
+        return { bg: "white", photo: "night", frame: null, text: null,
+          face: "smile", stickers: [null, null, null],
+          stickerRaw: [0, 0, 0], crown: 0,
+          clearItems: { gifts: [], dolls: [] }, clearItemRawIds: [],
+          extraTags: [] };
+      }
+      /* デコ設定の検証：{ bg, photo, frame, text, face, stickers,
+         stickerRaw, crown, clearItems, clearItemRawIds, extraTags }
+         を受け、未知の値・壊れた形は初期値に寄せる。枠・文字が
+         無い場合は null＝「おまかせ」になる。写真の旧キー
+         「sky」（そら）は今の「sora」に寄せる（色味は DECO_COLORS 側で
+         旧来のまま保ってある）。
+         stickerRaw はシール枠ごとの知らない安定IDの保持分
+         （表示は空き枠、書き戻す時に元のIDで出す。知っているIDは
+         stickers のキーへ寄せる）。旧形式カードのデータ
+         （seals を持つ形）は王冠・思い出を化けさせず無効化し、
+         デコ（色・表情・シール）だけを残す */
+      function normalizeCard(c) {
+        var d = defaultCard();
+        if (!isRecord(c)) return d;
+        var bg = c.bg, photo = c.photo, frame = c.frame,
+            text = c.text, face = c.face;
+        var stickersIn = Array.isArray(c.stickers) ? c.stickers : [];
+        var rawIn = Array.isArray(c.stickerRaw) ? c.stickerRaw : [];
+        if (photo === "sky") photo = "sora";
+        var stickers = [null, null, null], stickerRaw = [0, 0, 0];
+        [0, 1, 2].forEach(function (i) {
+          var key = stickerByKey(stickersIn[i]) ? stickersIn[i] : null;
+          var raw = parseInt(rawIn[i], 10);
+          if (isNaN(raw) || raw < 0 || raw > 65535) raw = 0;
+          if (!key && raw > 0) {
+            var rawKey = ledgerKey(STICKER_LEDGER_KEYS, raw);
+            if (rawKey && stickerByKey(rawKey)) key = rawKey;
+            else stickerRaw[i] = raw;
+          }
+          stickers[i] = key;
+        });
+        var oldFormat = hasOwn(c, "seals") && !hasOwn(c, "crown");
+        return {
+          bg: decoKey(bg) || d.bg,
+          photo: decoKey(photo) || d.photo,
+          frame: decoKey(frame),
+          text: decoKey(text),
+          face: CARD_FACES.some(function (f) { return f.key === face; }) ? face : d.face,
+          stickers: stickers,
+          stickerRaw: stickerRaw,
+          /* 王冠と、クリアした時に持っていた おくりものと
+             にんぎょう。シールちょうのシールとは別で、その子の
+             カードだけに付く思い出。知らない王冠番号・思い出IDも
+             保持する。旧形式の分は無効化する（上記） */
+          crown: oldFormat ? 0 : normalizeCrown(c.crown),
+          clearItems: oldFormat ? { gifts: [], dolls: [] }
+            : normalizeClearItems(c.clearItems),
+          clearItemRawIds: oldFormat ? []
+            : normalizeClearItemRawIds(c.clearItemRawIds),
+          extraTags: oldFormat ? []
+            : normalizeExtraTags(c.extraTags, NM3_KNOWN_TAGS)
+        };
+      }
+      /* ---- バトル：モンスターカード ---- */
+      function monsterName(stage, cv, av) {
+        if (stage === "doll") return "にんぎょう";
+        return speciesName(stage, cv, av);
+      }
+      function monsterImg(stage, cv, av) {
+        if (stage === "doll") return "data:image/png;base64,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";
+        return monFaceSrc(stage, cv, av, "normal");
       }
 
+      /* ---- モンスターカード（NM3-） ----
+         カード左下のQRの中身。その子のデータを TLV
+         （[タグ][長さ varint][値] の繰り返し。台帳と共通部品の
+         コメント参照）で持ち、"NM3-" ＋ base64url（パディング
+         無し）で符号化する。旧形式（NM1-／NM2-）は読まない。
+         この街ではカードを発行しないが、読み込んだカードの
+         知らないタグ・IDを保持したまま書き戻せるよう、発行側
+         （モンスタールーム）と同じ符号化も持つ。
+         タグ（既知は1〜10。11〜127は将来の既知タグ用、
+         128以上は将来拡張用に予約し、未知タグは全て保持して
+         再発行時に書き戻す）：
+           1 種族ID varint（必須。統一台帳 0=ベビー／1〜3=子供／
+             4〜12=大人9種／13以降=将来の大人。未知のIDは
+             化けさせずカードごと弾く）
+           2 個体名 UTF-8（任意。無ければ空。最大10文字）
+           3 持ち主ID 16バイト（任意。登録済みの発行者は必ず入れる。
+             長さが16でなければ弾く）
+           4 じゅうみん名 UTF-8（任意。持ち主IDがある時だけ意味を持つ。
+             最大12文字）
+           5 ステータス varint×3（必須。ちから／すばやさ／
+             じょうぶさの最終ステータス×100を四捨五入し0〜20000に
+             寄せたもの。読み側は100で割り、0〜200に寄せる）
+           6 技 varint×2（必須。技台帳の安定ID 1〜21。未知のID・
+             その種族が覚えられない技は、その枠の初期わざ
+             ［たいあたり／とっしん］になる）
+           7 デコ（任意。無ければ初期デコ。下の encodeCardDeco 参照）
+           8 シール uint16 LE×3（任意。右下3枠の安定ID、0=空き。
+             知らないIDは表示では空き枠、元のIDを保持して書き戻す。
+             長さが6でなければ弾く）
+           9 王冠 varint（任意。0=なし／1=金／2=プラチナ／
+             3=ダイヤモンド／4以降=将来。知らない番号は絵を出さず保持。
+             0は書かない）
+          10 思い出 uint16 LE の並び（任意。にんぎょう=
+             1000+種族ID、おくりもの=2000+台帳の順番。
+             知らないIDは絵を出さず保持。奇数バイトは弾く。
+             番号順に書き、空なら書かない）
+         発行側はタグ1・5・6・7・8を必ず書き、任意タグは
+         中身がある時だけ書く。同じ既知タグが複数あれば最後が勝つ。
+         必須タグの欠け・形の壊れ（長さ違い・varint の切れ・
+         UTF-8 の壊れ）はカードごと弾く。
+         絵そのものはQRに入れない：描き替えたら各作品の素材を
+         差し替えるだけで、発行済みのカードも新しい絵で表示される
+         （台帳の番号は変えないこと） */
+      /* タグ7 デコの並び：
+           [表情 varint（表情台帳の安定ID 1=ふつう／2=にっこり／
+             3=わー／4=ねむい／5=ふきげん。未知・0はにっこり）]
+           [色×4（カード地／写真地／枠／文字の順）]
+         色1つは [種類 varint][中身]：
+           0=おまかせ（中身なし。枠・文字だけが使う。カード地・
+             写真地で来たら初期色になる）
+           1=候補色 [色台帳の安定ID varint 1〜20。未知のIDは
+             おまかせ／初期色になる]
+           2=じぶんの色 [RGB 3バイト]
+         知らない種類は中身の長さが分からないためカードごと弾く。
+         4色の後ろに余分なバイトがあれば読み飛ばす（保持はしない。
+         将来の拡張は新しいタグで行う） */
+      function encodeCardDeco(c) {
+        var out = varintBytes(ledgerId(FACE_LEDGER_KEYS, c.face) || 2);
+        ["bg", "photo", "frame", "text"].forEach(function (field) {
+          var value = c[field];
+          if (!value) { out.push(0); return; }
+          var id = ledgerId(COLOR_LEDGER_KEYS, value);
+          if (id > 0) {
+            out = out.concat(varintBytes(1), varintBytes(id));
+            return;
+          }
+          var hex = decoEffectiveColor(c, field);
+          out.push(2, parseInt(hex.slice(1, 3), 16),
+            parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16));
+        });
+        return out;
+      }
+      /* タグ7 を読む。形が壊れていれば null */
+      function decodeCardDeco(bytes) {
+        var pos = 0;
+        function nextVarint() {
+          var r = readVarint(bytes, pos);
+          if (!r) return null;
+          pos = r.next;
+          return r.value;
+        }
+        var faceId = nextVarint();
+        if (faceId === null) return null;
+        var colors = [];
+        for (var i = 0; i < 4; i++) {
+          var kind = nextVarint();
+          if (kind === null) return null;
+          if (kind === 0) {
+            colors.push(null);
+          } else if (kind === 1) {
+            var id = nextVarint();
+            if (id === null) return null;
+            colors.push(ledgerKey(COLOR_LEDGER_KEYS, id));
+          } else if (kind === 2) {
+            if (pos + 3 > bytes.length) return null;
+            colors.push("#" + bytes.slice(pos, pos + 3).map(function (v) {
+              return ("0" + v.toString(16)).slice(-2);
+            }).join(""));
+            pos += 3;
+          } else {
+            return null;
+          }
+        }
+        return {
+          bg: colors[0], photo: colors[1],
+          frame: colors[2], text: colors[3],
+          face: ledgerKey(FACE_LEDGER_KEYS, faceId) || "smile"
+        };
+      }
+      /* 持ち主ID（じゅうみんカード CHC2- のIDと同じ16バイト）の
+         検証。16進32文字の形だけを受け、小文字にそろえて返す。
+         形が違えば null（＝IDの無いカードとして扱う） */
+      function normalizeOwnerId(v) {
+        return (typeof v === "string" && /^[0-9a-fA-F]{32}$/.test(v))
+          ? v.toLowerCase() : null;
+      }
       /* 持ち主のじゅうみん名（カード表示の「○○の［種族名］」用。
-         QRに入っていない昔のカードは空文字。モンスタールームと同形） */
+         QRに入っていないカードは空文字） */
       function normalizeOwnerName(v) {
         if (typeof v !== "string") return "";
         return Array.from(v.replace(/\s+/g, " ").trim()).slice(0, 12).join("");
       }
-
-      function decodeQrCode(str) {
-        var b64 = str.slice(4).replace(/-/g, "+").replace(/_/g, "/");
-        while (b64.length % 4) b64 += "=";
-        var bin;
-        try { bin = atob(b64); } catch (e) { return null; }
+      /* モンスターカードのコードを作る。種族が未知・組み合わせ違い
+         なら null */
+      function encodeQrCode(d) {
+        if (!isRecord(d) || !isRecord(d.stats)) return null;
+        var sp = null;
+        if (d.speciesId !== undefined && d.speciesId !== null) {
+          sp = speciesById(d.speciesId);
+          if (!sp || sp.stage !== d.stage || sp.cv !== d.cv ||
+              sp.av !== d.av) return null;
+        } else {
+          sp = speciesById(speciesIdFor(d.stage, d.cv, d.av));
+          if (!sp) return null;
+        }
+        var c = normalizeCard(d.card);
         var bytes = [];
-        for (var i = 0; i < bin.length; i++) bytes.push(bin.charCodeAt(i));
-        var pos = 0;
-        function next() {
-          return pos < bytes.length ? bytes[pos++] : -1;
-        }
-        var head = next();
-        var stage = ["baby", "child", "adult"][head & 3];
-        if (!stage) return null;
-        var cv = (head >> 2) & 3, av = (head >> 4) & 15;
-        if (cv > 2 || av > 8) return null;
-        var stats = {};
-        var statKeys = ["power", "speed", "tough"];
-        for (i = 0; i < 3; i++) {
-          var hi = next(), lo = next();
-          if (hi < 0 || lo < 0) return null;
-          stats[statKeys[i]] = Math.min(CODE_STAT_MAX,
-            ((hi << 8) | lo) / 100);
-        }
-        var moveIds = [next(), next()];
-        if (moveIds[0] < 0 || moveIds[1] < 0) return null;
-        var moves = normalizeMoves(moveIds.map(function (id) {
-          return QR_MOVE_KEYS[id] || null;
-        }), stage, cv, av);
-        var faceIdx = next();
-        if (faceIdx < 0) return null;
-        var colors = [];
-        for (i = 0; i < 4; i++) {
-          var tag = next();
-          if (tag < 0) return null;
-          if (tag === 0) colors.push(null);
-          else if (tag === 255) {
-            var r = next(), g = next(), b = next();
-            if (r < 0 || g < 0 || b < 0) return null;
-            colors.push("#" + [r, g, b].map(function (v) {
-              return ("0" + v.toString(16)).slice(-2);
-            }).join(""));
-          } else {
-            colors.push(QR_COLOR_KEYS[tag - 1] || null);
+        bytes = bytes.concat(tlvField(1, varintBytes(sp.id)));
+        var name = sliceName(d.name);
+        if (name) bytes = bytes.concat(tlvField(2, utf8ToBytes(name)));
+        var ownerId = normalizeOwnerId(d.ownerId);
+        var ownerName = ownerId ? normalizeOwnerName(d.ownerName) : "";
+        if (ownerId) {
+          var idBytes = [];
+          for (var oi = 0; oi < 16; oi++) {
+            idBytes.push(parseInt(ownerId.slice(oi * 2, oi * 2 + 2), 16));
+          }
+          bytes = bytes.concat(tlvField(3, idBytes));
+          if (ownerName) {
+            bytes = bytes.concat(tlvField(4, utf8ToBytes(ownerName)));
           }
         }
-        var stickers = [];
-        for (i = 0; i < 3; i++) {
-          var si = next();
-          if (si < 0) return null;
-          stickers.push(si === 0 ? null : (QR_STICKER_KEYS[si - 1] || null));
-        }
-        /* 名前（UTF-8）の後ろに [0][証の番号…][思い出の番号…]
-           [255][持ち主のID 16バイト][0][じゅうみん名（UTF-8）] が
-           付いていることがある（クリア証カードと、ID・名前入りの
-           新しいカード。モンスタールーム側の発行はこの形）。
-           ほしのダンジョン側が発行した証カードでは、IDの後ろの
-           区切りの0が無く、[255][ID][じゅうみん名（UTF-8）] と
-           直接名前が続くものがあるので、どちらの形でもIDと
-           名前の両方を読む。
-           0の手前までが名前で、後ろは証（191以下）とクリアの
-           思い出（192〜254。クリアした時の おくりものと
-           にんぎょう）と、255の区切りの後ろの持ち主のIDと名前。
-           証と思い出の番号は255にならないので、最初の255が
-           IDの区切りで間違いない（IDの中の0や255は、その後ろの
-           16バイトを固定長で切り取るので壊れない）。
-           付いていない今までのカードはそのまま読めるが、
-           IDが無いので街のあいぼうにはできない。255の後ろが
-           16バイトに満たない壊れた形は、ID無しとして読む */
-        var rest = bytes.slice(pos);
-        var nameEnd = rest.indexOf(0);
-        var nameBytes = nameEnd < 0 ? rest : rest.slice(0, nameEnd);
-        var tailBytes = nameEnd < 0 ? [] : rest.slice(nameEnd + 1);
-        var ownerId = null;
-        var ownerName = "";
-        var ownerMark = tailBytes.indexOf(255);
-        if (ownerMark >= 0) {
-          var ownerBytes = tailBytes.slice(ownerMark + 1);
-          tailBytes = tailBytes.slice(0, ownerMark);
-          if (ownerBytes.length >= 16) {
-            ownerId = sanitizeOwnerId(ownerBytes.slice(0, 16));
-            /* IDの後ろ：区切りの0があればその次から、無ければ
-               IDの直後からが じゅうみん名。名前が無い時は
-               後ろ自体が無いか、区切りの0だけが残る */
-            var ownerNameBytes = ownerBytes.slice(
-              ownerBytes[16] === 0 ? 17 : 16);
-            if (ownerNameBytes.length) {
-              var ownerRaw = "";
-              ownerNameBytes.forEach(function (b) {
-                ownerRaw += String.fromCharCode(b);
-              });
-              try {
-                ownerName = normalizeOwnerName(
-                  decodeURIComponent(escape(ownerRaw)));
-              } catch (e3) { ownerName = ""; }
-            }
-          }
-        } else if (tailBytes.length >= 17 &&
-                   tailBytes[tailBytes.length - 17] === 0) {
-          /* 念のための旧形：区切りが0でIDが末尾にあるもの */
-          ownerId = sanitizeOwnerId(tailBytes.slice(-16));
-          tailBytes = tailBytes.slice(0, -17);
-        }
-        var tail = splitSealTail(tailBytes);
-        var nameRaw = "";
-        nameBytes.forEach(function (b) {
-          nameRaw += String.fromCharCode(b);
+        var statBytes = [];
+        [d.stats.power, d.stats.speed, d.stats.tough].forEach(function (v) {
+          var n = Math.round((parseFloat(v) || 0) * 100);
+          n = Math.max(0, Math.min(CODE_STAT_MAX * 100, n));
+          statBytes = statBytes.concat(varintBytes(n));
         });
-        var name;
-        try { name = decodeURIComponent(escape(nameRaw)); }
-        catch (e2) { return null; }
+        bytes = bytes.concat(tlvField(5, statBytes));
+        var moveBytes = [];
+        normalizeMoves(d.moves, sp.stage, sp.cv, sp.av).forEach(function (id, i) {
+          moveBytes = moveBytes.concat(varintBytes(
+            ledgerId(MOVE_LEDGER_KEYS, id) ||
+            ledgerId(MOVE_LEDGER_KEYS, defaultMoveForSlot(i))));
+        });
+        bytes = bytes.concat(tlvField(6, moveBytes));
+        bytes = bytes.concat(tlvField(7, encodeCardDeco(c)));
+        var stickerIds = [0, 1, 2].map(function (i) {
+          return c.stickers[i]
+            ? ledgerId(STICKER_LEDGER_KEYS, c.stickers[i])
+            : (c.stickerRaw[i] || 0);
+        });
+        bytes = bytes.concat(tlvField(8, uint16ListBytes(stickerIds)));
+        if (c.crown > 0) {
+          bytes = bytes.concat(tlvField(9, varintBytes(c.crown)));
+        }
+        var memoryIds = clearItemsToIds(c.clearItems, c.clearItemRawIds);
+        if (memoryIds.length) {
+          bytes = bytes.concat(tlvField(10, uint16ListBytes(memoryIds)));
+        }
+        /* 知らないタグはそのまま後ろへ書き戻す */
+        normalizeExtraTags(c.extraTags, NM3_KNOWN_TAGS).forEach(function (e) {
+          bytes = bytes.concat(tlvField(e.tag, e.bytes));
+        });
+        return "NM3-" + bytesToBase64Url(bytes);
+      }
+      /* NM3-コードを読み戻す。形が壊れていれば null。
+         戻り値は { name, speciesId, stage, cv, av, stats, moves,
+         card, ownerId, ownerName } */
+      function decodeQrCode(str) {
+        var bytes = base64UrlToBytes(str.slice(4));
+        if (!bytes) return null;
+        var parsed = tlvParse(bytes, NM3_KNOWN_TAGS);
+        if (!parsed) return null;
+        var f = parsed.fields;
+        if (!f[1] || !f[5] || !f[6]) return null;
+        var speciesIds = varintList(f[1]);
+        if (!speciesIds || speciesIds.length !== 1) return null;
+        var sp = speciesById(speciesIds[0]);
+        if (!sp) return null; // 未知の種族は化けさせず弾く
+        var name = "";
+        if (f[2]) {
+          name = bytesToUtf8(f[2]);
+          if (name === null) return null;
+          name = sliceName(name);
+        }
+        var ownerId = null, ownerName = "";
+        if (f[3]) {
+          if (f[3].length !== 16) return null;
+          ownerId = f[3].map(function (b) {
+            return ("0" + b.toString(16)).slice(-2);
+          }).join("");
+        }
+        if (f[4]) {
+          var rawOwnerName = bytesToUtf8(f[4]);
+          if (rawOwnerName === null) return null;
+          ownerName = ownerId ? normalizeOwnerName(rawOwnerName) : "";
+        }
+        var statVals = varintList(f[5]);
+        if (!statVals || statVals.length !== 3) return null;
+        var stats = {
+          power: Math.min(CODE_STAT_MAX, statVals[0] / 100),
+          speed: Math.min(CODE_STAT_MAX, statVals[1] / 100),
+          tough: Math.min(CODE_STAT_MAX, statVals[2] / 100)
+        };
+        var moveIds = varintList(f[6]);
+        if (!moveIds || moveIds.length !== 2) return null;
+        var moves = normalizeMoves(moveIds.map(function (id) {
+          return ledgerKey(MOVE_LEDGER_KEYS, id);
+        }), sp.stage, sp.cv, sp.av);
+        var deco = { bg: null, photo: null, frame: null, text: null,
+                     face: "smile" };
+        if (f[7]) {
+          deco = decodeCardDeco(f[7]);
+          if (!deco) return null;
+        }
+        var stickers = [null, null, null], stickerRaw = [0, 0, 0];
+        if (f[8]) {
+          var stickerIds = uint16ListFromBytes(f[8]);
+          if (!stickerIds || stickerIds.length !== 3) return null;
+          stickerIds.forEach(function (id, i) {
+            var key = ledgerKey(STICKER_LEDGER_KEYS, id);
+            if (key && stickerByKey(key)) stickers[i] = key;
+            else if (id > 0) stickerRaw[i] = id;
+          });
+        }
+        var crown = 0;
+        if (f[9]) {
+          var crownVals = varintList(f[9]);
+          if (!crownVals || crownVals.length !== 1) return null;
+          crown = normalizeCrown(crownVals[0]);
+        }
+        var memories = { clearItems: { gifts: [], dolls: [] }, rawIds: [] };
+        if (f[10]) {
+          var memoryIds = uint16ListFromBytes(f[10]);
+          if (!memoryIds) return null;
+          memories = clearItemsFromIds(memoryIds);
+        }
         return {
-          name: sliceName(name), stage: stage, cv: cv, av: av,
-          stats: stats, moves: moves, ownerId: ownerId,
-          ownerName: ownerName,
+          name: name, speciesId: sp.id,
+          stage: sp.stage, cv: sp.cv, av: sp.av,
+          stats: stats, moves: moves,
           card: normalizeCard({
-            bg: colors[0], photo: colors[1], frame: colors[2],
-            text: colors[3], face: QR_FACE_KEYS[faceIdx],
-            stickers: stickers, seals: tail.seals,
-            clearItems: tail.clearItems
-          })
+            bg: deco.bg, photo: deco.photo,
+            frame: deco.frame, text: deco.text, face: deco.face,
+            stickers: stickers, stickerRaw: stickerRaw,
+            crown: crown, clearItems: memories.clearItems,
+            clearItemRawIds: memories.rawIds,
+            extraTags: parsed.extra
+          }),
+          ownerId: ownerId,
+          ownerName: ownerName
         };
       }
       /* カード画像のQRから読んだ文字列を、その子のデータに戻す。
-         今の短いコード（NM2-）と、昔のカードの長いコード
-         （NM1-、JSONのbase64）の両方を読む */
+         今の形式（NM3-）だけを読む。旧形式（NM1-／NM2-）は
+         読めないカードとして null（呼び出し側が既存の文言で弾く） */
       function decodeCode(str) {
         try {
           if (String(str).length > 4096) return null;
           str = String(str).trim().replace(/\s+/g, "");
-          if (str.indexOf("NM2-") === 0) return decodeQrCode(str);
-          if (str.indexOf("NM1-") === 0) str = str.slice(4);
-          var json;
-          try { json = decodeURIComponent(escape(atob(str))); }
-          catch (e2) { json = atob(str); }  // 旧コード・想定外形式への保険
-          var o = JSON.parse(json);
-          if (!isRecord(o) || ["baby", "child", "adult"].indexOf(o.st) < 0) return null;
-          var cl = function (n) {
-            n = parseInt(n, 10);
-            if (isNaN(n)) n = 50;
-            return Math.max(0, Math.min(CODE_STAT_MAX, n));
-          };
-          // ステータス用：遊びボーナス分は小数（小数第2位）を含むため、切り捨てずに保持する。
-          // 最終ステータスは基礎値＋お菓子＋遊びボーナスで最大約195.8になるため、上限は CODE_STAT_MAX（200）
-          var clStat = function (n) {
-            n = parseFloat(n);
-            if (isNaN(n)) n = 50;
-            return Math.max(0, Math.min(CODE_STAT_MAX, Math.round(n * 100) / 100));
-          };
-          var cv = cl(o.cv) % 3, av = cl(o.av) % 9;
-          /* コード側のわざもセーブと同じ規則：空の枠や削除済み技、
-             その種族が覚えられない技（旧サンダークロー等）の枠は、
-             その枠の初期わざ（1わくめ＝たいあたり／2わくめ＝とっしん）
-             として扱う（空きわくは作らない） */
-          var mv = normalizeMoves(Array.isArray(o.m) ? o.m : null, o.st, cv, av);
-          // 個体名：新コードにだけ入っている。無い（旧コード・未設定）場合は空文字＝種族名で表示
-          var nm = sliceName(o.n);
-          // カードのデコ：新コードにだけ入っている。無い（旧コード）場合はデコ無しの初期値
-          var card = normalizeCard(o.d);
-          // 発行した人のID：入っていれば拾う。無い旧カードは null で、
-          // ダンジョンのあいぼうにはできない
-          var ownerId = sanitizeOwnerId(o.ownerId || o.playerId || o.oid ||
-            (isRecord(o.d) ? o.d.ownerId : null));
-          return { name: nm, stage: o.st, cv: cv, av: av, stats: { power: clStat(o.p), speed: clStat(o.s), tough: clStat(o.t) }, moves: mv, card: card, ownerId: ownerId, ownerName: normalizeOwnerName(o.ownerName) };
+          if (str.indexOf("NM3-") !== 0) return null;
+          return decodeQrCode(str);
         } catch (e) { return null; }
       }
 
       /* カード画像の読み取り共通処理。読んでいる間に画面を閉じたり
          別の画面へ移ったりした時は、結果を捨てて勝手にバトルを
          始めたり保存したりしない（isValid がその判定）。
-         QRの中身は短いコード（NM2-。昔のカードはNM1-） */
+         QRの中身はモンスターカードのコード（NM3-） */
       function readCardImage(file, isValid, onData, onFail) {
         var seq = ++cardImageReadSeq;
         cardImageReading = true;
@@ -9113,7 +9340,7 @@ function qrDecodeImageFile(file, done) {
           if (!text) { onFail("カードの QRが よめなかった…"); return; }
           var data = decodeCode(text);
           if (!data) {
-            onFail(text.trim().indexOf("CHC1-") === 0
+            onFail(text.trim().indexOf("CHC2-") === 0
               ? "それは じゅうみんカードだよ" : "カードじゃ なかった…");
             return;
           }
@@ -12123,11 +12350,11 @@ function qrDecodeImageFile(file, done) {
           dmg = Math.max(1, Math.floor(dmg * GIFT_DANBOORU_ATK_RATE));
         }
         /* ほしのかめ（おくりもの）：バトルが長引くほど攻撃が
-           強くなる（4ターン目から少しずつ。hoshinokameAtkRate）。
+           強くなる（4ターン目から少しずつ。hoshikameAtkRate）。
            効き始めるターンの知らせは nextTurn が左上へ出す。
            にんぎょう・ついげきミサイルの追撃には効かない */
-        if (!dollAtk && atk.side === "mine" && hasGift("hoshinokame")) {
-          var kameRate = hoshinokameAtkRate();
+        if (!dollAtk && atk.side === "mine" && hasGift("hoshikame")) {
+          var kameRate = hoshikameAtkRate();
           if (kameRate > 1) dmg = Math.max(1, Math.floor(dmg * kameRate));
         }
         return { hitCh: hitCh, dmg: dmg };
@@ -14117,7 +14344,7 @@ function qrDecodeImageFile(file, done) {
         B.mizudeppoProcs = 0;
         B.rocketOn = B.gifts.indexOf("rocket") >= 0;
         B.giftActionCount = 0; // 完了した行動の数（ほしのかめのターン数の物差し）
-        B.hoshinokamePopped = false; // ほしのかめが効き始める知らせを出したか
+        B.hoshikamePopped = false; // ほしのかめが効き始める知らせを出したか
         B.airbagUsed = false; // おたすけエアバッグを使ったか（1バトル1回）
         B.mine.side = "mine";
         B.foe.side = "foe";
@@ -14298,11 +14525,11 @@ function qrDecodeImageFile(file, done) {
         /* ほしのかめ（おくりもの）：効き始める4ターン目の
            自分のターンに、一度だけ左上へ絵を出して知らせる。
            その後の攻撃アップは静かに効き続ける（calcHit） */
-        if (atkKey === "mine" && B && !B.hoshinokamePopped &&
-            hasGift("hoshinokame") &&
+        if (atkKey === "mine" && B && !B.hoshikamePopped &&
+            hasGift("hoshikame") &&
             giftBattleRound() >= GIFT_KAME_START_ROUND) {
-          B.hoshinokamePopped = true;
-          popGiftIcon("hoshinokame");
+          B.hoshikamePopped = true;
+          popGiftIcon("hoshikame");
         }
         /* モグコーンの性質（潜る）：相手が出現②（ミス）で反対を
            向いて現れている場合、その相手はこのターン中ずっと
@@ -15160,8 +15387,8 @@ function qrDecodeImageFile(file, done) {
          バトル前はドードーブックを開いて選ぶ。
          バトルのたびに写真を開いてカードを読み込む流れは無い。
          入れたカードは街側（localStorage）に保存され、
-         次に開いた時も残る（保存の形は前の登録画面と同じで、
-         前に入れたカードもそのまま本に並ぶ）。
+         次に開いた時も残る（新形式 NM3- のデータで保存し、
+         旧形式の頃の保存は化けさせず空き枠として扱う）。
          表示するのは、入れた時に読み込んだ実際のカード画像
          そのもの（少し縮めて覚える。入口のじゅうみんカードと
          同じやり方）。シールや色を覚えて再現はしない。
@@ -15170,7 +15397,7 @@ function qrDecodeImageFile(file, done) {
          元気な子とバトルする時は、本のカードから1枚を選んで
          「たたかう」を押すだけにする。
          入れられるのは、入口で登録したじゅうみんカードとIDが
-         一致する自分の子だけ（友達の子とIDの無い古いカードは
+         一致する自分の子だけ（友達の子とIDの無いカードは
          受け付けない。ほしのダンジョンのあいぼう読み込みと
          同じ判定・同じ文言）。
          おくりもの・にんぎょうは持ってこない（空で渡す）ので、
@@ -15178,11 +15405,6 @@ function qrDecodeImageFile(file, done) {
          街の音楽の止め／戻しと歩行の止めは、街側の
          window.TownBattleHooks が担う
          ================================================================ */
-      function playerIdKey(playerId) {
-        return playerId.map(function (b) {
-          return ("0" + b.toString(16)).slice(-2);
-        }).join("");
-      }
       function partnerName(d) { return d.name ? d.name : speciesName(d.stage, d.cv, d.av); }
       /* カードの名前表示：［住民名］の［種族名］／［個体名］
          （モンスタールームのカード表示と同じ形） */
@@ -15204,12 +15426,15 @@ function qrDecodeImageFile(file, done) {
       var regTargetSlot = -1;    // カード画像を読み込む先の枠
       function townHooks() { return window.TownBattleHooks || {}; }
       function copyFighterData(d) {
+        var sp = speciesById(d.speciesId);
         return {
-          name: d.name, stage: d.stage, cv: d.cv, av: d.av,
+          name: d.name,
+          speciesId: sp ? sp.id : speciesIdFor(d.stage, d.cv, d.av),
+          stage: d.stage, cv: d.cv, av: d.av,
           stats: { power: d.stats.power, speed: d.stats.speed, tough: d.stats.tough },
           moves: d.moves ? d.moves.slice() : d.moves,
           card: d.card ? normalizeCard(d.card) : undefined,
-          ownerId: d.ownerId || null,
+          ownerId: normalizeOwnerId(d.ownerId),
           ownerName: normalizeOwnerName(d.ownerName),
           isRandom: !!d.isRandom
         };
@@ -15218,19 +15443,23 @@ function qrDecodeImageFile(file, done) {
          街では隣にいる自分の子だけが戦う（ほしのダンジョンと
          同じ判定）。residentId を省略したら準備画面の分で見る */
       function monsterCardIsOwn(data, residentId) {
-        var ownerId = data ? sanitizeOwnerId(data.ownerId) : null;
+        var ownerId = data ? normalizeOwnerId(data.ownerId) : null;
         var rid = residentId === undefined ? prepResidentId : residentId;
-        return !!(ownerId && rid && playerIdKey(ownerId) === rid);
+        return !!(ownerId && rid && ownerId === rid);
       }
 
       /* ---- ドードーブックのカードの保存（3枚まで） ---- */
       var MONSTER_CARDS_STORAGE_KEY = "dodo-town-monster-cards-v1";
       var registeredCards = [null, null, null];
-      /* 保存されていたカードの検証。壊れた形は空き枠として扱う */
+      /* 保存されていたカードの検証。新形式（NM3-）のデータ
+         （種族IDを持ち、段階・系統・大人番号と一致するもの）
+         だけを受け、壊れた形・未知の種族・旧形式の頃の保存
+         （種族IDが無いもの）は化けさせず空き枠として扱う */
       function normalizeStoredFighter(d) {
-        if (!isRecord(d) ||
-            ["baby", "child", "adult"].indexOf(d.stage) < 0 ||
-            !isRecord(d.stats)) return null;
+        if (!isRecord(d) || !isRecord(d.stats)) return null;
+        var sp = speciesById(d.speciesId);
+        if (!sp || sp.stage !== d.stage || sp.cv !== d.cv ||
+            sp.av !== d.av) return null;
         var stat = function (v) {
           v = parseFloat(v);
           if (isNaN(v)) return null;
@@ -15240,18 +15469,17 @@ function qrDecodeImageFile(file, done) {
         var power = stat(d.stats.power), speed = stat(d.stats.speed),
             tough = stat(d.stats.tough);
         if (power === null || speed === null || tough === null) return null;
-        var cv = Math.max(0, Math.min(2, parseInt(d.cv, 10) || 0));
-        var av = Math.max(0, Math.min(8, parseInt(d.av, 10) || 0));
         return {
-          name: sliceName(d.name), stage: d.stage, cv: cv, av: av,
+          name: sliceName(d.name), speciesId: sp.id,
+          stage: sp.stage, cv: sp.cv, av: sp.av,
           stats: { power: power, speed: speed, tough: tough },
           moves: normalizeMoves(Array.isArray(d.moves) ? d.moves : null,
-                                d.stage, cv, av),
+                                sp.stage, sp.cv, sp.av),
           card: normalizeCard(d.card),
-          ownerId: sanitizeOwnerId(d.ownerId),
+          ownerId: normalizeOwnerId(d.ownerId),
           ownerName: normalizeOwnerName(d.ownerName),
           /* 実際のカード画像（登録した時に読み込んだもの）。
-             画像が無い昔の登録は null のまま（再現表示で出し、
+             画像が無い登録は null のまま（再現表示で出し、
              再登録すれば画像が付く） */
           img: (typeof d.img === "string" &&
                 d.img.indexOf("data:image/") === 0 &&
@@ -15323,7 +15551,7 @@ function qrDecodeImageFile(file, done) {
       }
 
       /* ---- カードの再現表示（モンスタールームのカードと同じ作り）。
-         実際のカード画像が無い昔の登録だけ、こちらで出す ---- */
+         実際のカード画像が無い登録だけ、こちらで出す ---- */
       function makeMonCardEl(data, opts) {
         opts = opts || {};
         var card = normalizeCard(data.card);
@@ -15350,13 +15578,16 @@ function qrDecodeImageFile(file, done) {
         photo.appendChild(mon);
         /* クリアの思い出（おくりもの→にんぎょう）は写真の左に
            縦に並べ、王冠は写真枠の右上の角に付ける */
+        var shownItems = displayedClearItems(card.clearItems);
         var clearSrcs = [];
-        (card.clearItems.gifts || []).forEach(function (key) {
+        shownItems.gifts.forEach(function (key) {
           var g = giftByKey(key);
           if (g) clearSrcs.push(g.src);
         });
-        (card.clearItems.dolls || []).forEach(function (av) {
-          if (ASSET_SRC.doll[av]) clearSrcs.push(ASSET_SRC.doll[av]);
+        shownItems.dolls.forEach(function (speciesId) {
+          /* にんぎょうの絵は大人の種族ID順（id4〜12 → doll0〜8） */
+          var src = ASSET_SRC.doll[speciesId - 4];
+          if (src) clearSrcs.push(src);
         });
         if (clearSrcs.length) {
           var clearBox = document.createElement("span");
@@ -15369,7 +15600,7 @@ function qrDecodeImageFile(file, done) {
           });
           photo.appendChild(clearBox);
         }
-        var seal = sealById(highestCrownSealId(card));
+        var seal = sealById(card.crown);
         if (seal) {
           var sealImg = document.createElement("img");
           sealImg.className = "mon-card-seal";
@@ -15414,7 +15645,7 @@ function qrDecodeImageFile(file, done) {
       }
 
       /* 登録したカードの表示。実際のカード画像があればそれを
-         大きく出し、無ければ（昔の登録）再現表示で出す。
+         大きく出し、無ければ再現表示で出す。
          detailExtra は自分の子でない時の知らせで、画像の時は
          画像の上に重ね、再現表示の時は今まで通り本文に足す */
       function makeRegisteredCardEl(data, detailExtra) {
@@ -15593,10 +15824,10 @@ function qrDecodeImageFile(file, done) {
       attachCover($("cardRegCover"));
 
       /* ---- ドードーブックの入れ替え（真面目そうな子） ---- */
-      /* 入口で覚えたじゅうみんカードにIDが無い古い保存では、
-         自分の子かどうか判定できない。その時は入れ替えの
-         結果で上書きせず、入口で読み直してもらう案内を
-         出し続ける（自分の子でも弾かれたように見せない） */
+      /* 入口ではID無しカードを弾くので、街の中では住民IDが
+         必ずある。万一IDが分からない時は、入れ替えの結果で
+         上書きせず、入口で読み直してもらう案内を出し続ける
+         （自分の子でも弾かれたように見せない） */
       function setCardRegNote(msg) {
         $("cardRegNote").textContent = regResidentId ? msg :
           "いりぐちで じゅうみんカードを よみこみなおしてね";
@@ -15621,10 +15852,11 @@ function qrDecodeImageFile(file, done) {
          ではなく、住民IDを覚える前の古い保存では regResidentId
          が空で、下の判定が写真選択を開かずに止めていたこと
          （試作側はID入りの新しい保存だったので開けた）。
-         古い保存は入口でカード画像からIDを読み直して直す
-         （recoverResidentId）ので、ここは通常そのまま開く。
-         IDがどうしても分からない時だけ、写真選択を開かずに
-         入口で読み直す案内を出す。入れる先の枠は開く前に覚える
+         今は入口でID無しカードを弾き、旧形式の記憶は未登録
+         扱いになるので、街の中では住民IDが必ずあり、ここは
+         そのまま開く。IDがどうしても分からない時だけ、写真
+         選択を開かずに入口で読み直す案内を出す。入れる先の
+         枠は開く前に覚える
          （選んだ画像の後片付けは change 側で空にするので、
          同じ画像ももう一度選べる） */
       $("cardRegReplaceBtn").addEventListener("click", function () {
@@ -15690,7 +15922,7 @@ function qrDecodeImageFile(file, done) {
           function () { return $("cardRegBg").classList.contains("on"); },
           function (data) {
             if (!monsterCardIsOwn(data, regResidentId)) {
-              /* 友達の子・IDの無い古いカード。今のカードはそのまま */
+              /* 友達の子・IDの無いカード。今のカードはそのまま */
               setCardRegNote("この子は　いっしょに　いけないみたい…");
               return;
             }
