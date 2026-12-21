@@ -2171,14 +2171,11 @@
         outline: 3px solid #17171c; outline-offset: 2px;
       }
       /* 「いれかえる」は入口の「じゅうみんカードを　よみこむ」と
-         完全に同じ仕組みにする：本物の黒いボタンのタップ処理の
-         中で、画面の外に隠したファイル入力を click() する
-         （renderRegActions）。ラベル（for）から画面外の小さい
-         入力へタップを転送する形（ver.1.4.4）も、黒いボタンの
-         上にファイル入力そのものを透明で重ねて直接タップさせる
-         形（ver.1.4.6）も、iPhoneでホーム画面から開く形では
-         写真選択が開かなかった。入口の形だけが実機で開くことが
-         確かめられているので、そちらにそろえる */
+         同じ仕組み：HTMLに置いた本物の黒いボタンのタップ処理の
+         中で、画面の外に隠したファイル入力を click() する。
+         ver.1.4.7まで公開版で開かなかったのはこの仕組みのせい
+         ではなく、住民IDを覚える前の古い保存では判定で止まって
+         いたため（詳しくは cardRegReplaceBtn の処理の所） */
       /* 入れ替えのボタン欄も、バトル前と同じ横並びの列にする。
          ここを display: contents にすると、ボタンが縦並びの
          ページの直接の子になって flex: 1 1 0 のまま縦に伸び、
@@ -2206,6 +2203,9 @@
       .dodo-cover.turning {
         transform: translateX(calc(-100% - 32px));
         transition: transform .32s cubic-bezier(.22, .9, .28, 1);
+        /* めくれ始めた表紙は、ページのボタンのタップを
+           横取りしない（消えるまでの間も下のページを押せる） */
+        pointer-events: none;
       }
       .dodo-cover.sliding { transition: transform .32s cubic-bezier(.22, .9, .28, 1); }
       .dodo-cover-book {
@@ -2499,7 +2499,7 @@
         <p id="cardStatus" aria-live="polite"></p>
         <p id="homeNote">ホーム画面に　ついかすると　つづきから　あそべるよ</p>
       </div>
-      <p id="buildTag" aria-hidden="true">ver.1.4.7</p>
+      <p id="buildTag" aria-hidden="true">ver.1.4.8</p>
     </section>
     <input id="cardFile" type="file" accept="image/*" hidden
            aria-label="じゅうみんカードの がぞう" />
@@ -2627,9 +2627,14 @@
               </div>
               <p class="battle-note" id="cardRegNote" role="status"></p>
               <!-- 「いれかえる」「はずす」の黒いボタンが並ぶ欄。
-                   中身は renderRegActions が作る。写真選択の入力は
+                   入口のボタンと同じくHTMLにそのまま置き、タップ処理は
+                   一度だけ付ける（renderRegActions は「はずす」の
+                   有効／無効だけをそろえる）。写真選択の入力は
                    入口と同じく画面の外に隠してある（monsterCardFile） -->
-              <div class="dodo-actions" id="cardRegActions"></div>
+              <div class="dodo-actions" id="cardRegActions">
+                <button class="opt" type="button" id="cardRegReplaceBtn">いれかえる</button>
+                <button class="opt" type="button" id="cardRegDeleteBtn">はずす</button>
+              </div>
               <p class="dodo-page-no" id="cardRegPageNo">1 / 3</p>
             </div>
             <div class="dodo-cover" id="cardRegCover" hidden aria-hidden="true">
@@ -4862,13 +4867,50 @@ function qrDecodeImageFile(file, done) {
                 return typeof v !== 'number' || v < 0 || v > 5;
               })) return;
           /* おぼえているカードがあれば、姿の絵を作る前から入れる。
-             IDが無い昔の覚え方では、バトルの自分の子判定ができない
-             ので、その時は入口で読み直してもらう（準備画面で知らせる） */
+             IDを覚える前の昔の保存では id が入っていない。そのまま
+             だと、まちには入れるのにドードーブックの「いれかえる」
+             だけが、自分の子かどうか判定できず写真選択を開かずに
+             止まってしまう（ver.1.4.7まで公開版で開かなかった原因。
+             試作側は新しく読み込んだ保存にIDが入っていたので開けた）。
+             おぼえているカード画像そのものからQRを読み直してIDを
+             取り戻し、保存にも書き戻す。読み直せなかった時だけ、
+             入口で読み直してもらう案内を出す */
           residentId = /^[0-9a-f]{32}$/.test(saved.id || '')
             ? saved.id : null;
           setRegisteredMode(true);
           showCardImage(saved.img, false);
           applyLook(saved.shape, saved.face, saved.clothes, function () {});
+          if (!residentId) recoverResidentId(saved);
+        }
+        function recoverResidentId(saved) {
+          var blob = null;
+          try {
+            var comma = saved.img.indexOf(',');
+            var mime = saved.img.slice(5, comma).split(';')[0];
+            var bin = atob(saved.img.slice(comma + 1));
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) {
+              bytes[i] = bin.charCodeAt(i);
+            }
+            blob = new Blob([bytes], { type: mime || 'image/png' });
+          } catch (e) { blob = null; }
+          if (!blob) {
+            showCardStatus('じゅうみんカードを　よみこみなおしてね');
+            return;
+          }
+          qrDecodeImageFile(blob, function (text) {
+            var result = text ? decodeCard(text) : null;
+            if (result && result.card && result.card.id) {
+              residentId = result.card.id;
+              rememberCard({
+                name: saved.name, shape: saved.shape,
+                face: saved.face, clothes: saved.clothes,
+                id: residentId
+              }, saved.img);
+            } else if (!residentId) {
+              showCardStatus('じゅうみんカードを　よみこみなおしてね');
+            }
+          });
         }
         // カード画像をおぼえられる形にする。そのままの大きさで
         // 入るものはそのまま、大きすぎるものだけ少し小さくする
@@ -15560,52 +15602,47 @@ function qrDecodeImageFile(file, done) {
           "いりぐちで じゅうみんカードを よみこみなおしてね";
       }
       function renderRegActions() {
-        var box = $("cardRegActions");
-        box.innerHTML = "";
-        var i = regIndex;
-        /* 「いれかえる」は入口の「じゅうみんカードを　よみこむ」と
-           完全に同じ仕組み：本物のボタンのタップ処理の中で、画面の
-           外に隠したファイル入力（monsterCardFile、入口の cardFile
-           の隣）をその場で click() する。ラベル（for）転送
-           （ver.1.4.4）も、透明な入力をボタンの上に重ねて直接
-           タップさせる形（ver.1.4.6）も、iPhoneでホーム画面から
-           開く形では写真選択が開かなかった。入口の形だけが実機で
-           開くので、音の順番（先にタップ音、それから入力を開く）
-           まで入口にそろえ、開いた後に余計な処理を挟まないよう
-           document 側のタップ音へは伝えない。入れる先の枠は
-           開く前に覚える（選んだ画像の後片付けは change 側で
-           空にするので、同じ画像ももう一度選べる）。
-           じゅうみんカードのIDが分からない時は、写真選択を
-           開かずに入口で読み直す案内を出す */
-        var replaceBtn = document.createElement("button");
-        replaceBtn.type = "button";
-        replaceBtn.className = "opt";
-        replaceBtn.textContent = "いれかえる";
-        replaceBtn.addEventListener("click", function (e) {
-          e.stopPropagation();
-          if (!regResidentId) {
-            setCardRegNote("");
-            return;
-          }
-          regTargetSlot = i;
-          sfx.tap();
-          $("monsterCardFile").click();
-        });
-        var deleteBtn = document.createElement("button");
-        deleteBtn.type = "button";
-        deleteBtn.className = "opt";
-        deleteBtn.textContent = "はずす";
-        deleteBtn.disabled = !registeredCards[i];
-        deleteBtn.addEventListener("click", function () {
-          registeredCards[i] = null;
-          if (selectedSlot === i) { selectedSlot = -1; partner = null; }
-          saveRegisteredCards();
-          renderCardReg();
-          setCardRegNote("はずしたよ");
-        });
-        box.appendChild(replaceBtn);
-        box.appendChild(deleteBtn);
+        /* ボタン自体はHTMLに置いたまま使い回し、ここでは
+           「はずす」の有効／無効だけを今のページにそろえる。
+           ページをめくるたびにボタンを作り直すと、入口の
+           静的なボタンと作りが違ってしまうため */
+        $("cardRegDeleteBtn").disabled = !registeredCards[regIndex];
       }
+      /* 「いれかえる」は入口の「じゅうみんカードを　よみこむ」と
+         同じ経路にする：HTMLに置いた本物のボタンのタップ処理の
+         中で、画面の外に隠したファイル入力（monsterCardFile、
+         入口の cardFile の隣で、要素の作りも同じ）をその場で
+         click() する。タップから click() までの間に非同期処理は
+         無く、タップ音（document 側の sfx.tap）も click() の
+         後で鳴るので、操作のつながりは切れない。スワイプ判定は
+         カード表示欄（cardRegViewport）の中だけなので、この
+         ボタンのタップは横取りされない。
+         ver.1.4.7まで公開版で開かなかった本当の原因はこの経路
+         ではなく、住民IDを覚える前の古い保存では regResidentId
+         が空で、下の判定が写真選択を開かずに止めていたこと
+         （試作側はID入りの新しい保存だったので開けた）。
+         古い保存は入口でカード画像からIDを読み直して直す
+         （recoverResidentId）ので、ここは通常そのまま開く。
+         IDがどうしても分からない時だけ、写真選択を開かずに
+         入口で読み直す案内を出す。入れる先の枠は開く前に覚える
+         （選んだ画像の後片付けは change 側で空にするので、
+         同じ画像ももう一度選べる） */
+      $("cardRegReplaceBtn").addEventListener("click", function () {
+        if (!regResidentId) {
+          setCardRegNote("");
+          return;
+        }
+        regTargetSlot = regIndex;
+        $("monsterCardFile").click();
+      });
+      $("cardRegDeleteBtn").addEventListener("click", function () {
+        var i = regIndex;
+        registeredCards[i] = null;
+        if (selectedSlot === i) { selectedSlot = -1; partner = null; }
+        saveRegisteredCards();
+        renderCardReg();
+        setCardRegNote("はずしたよ");
+      });
       function setRegIndex(i) {
         regIndex = clampIndex(i, registeredCards.length);
         paintCarousel($("cardRegList"), $("cardRegPageNo"),
