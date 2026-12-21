@@ -36,6 +36,10 @@
       #stage {
         position: fixed;
         inset: 0;
+        /* まちの中の重なりは足元の位置で決める（JSのdepthZ）ので、
+           その数値が会話ウィンドウや入口画面より前に出てこないよう、
+           まち全体を1つの層にまとめる */
+        z-index: 0;
         background: #57b5b2;
         touch-action: none;
         cursor: grab;
@@ -58,6 +62,7 @@
       #field {
         position: absolute;
         inset: 0;
+        z-index: 0;
         background-image: url(data:image/png;base64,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);
         background-repeat: repeat;
         image-rendering: pixelated;
@@ -67,6 +72,8 @@
       #flowers {
         position: absolute;
         inset: 0;
+        /* 花は地面に咲いているので、立つ子の足元より奥 */
+        z-index: 1;
         pointer-events: none;
       }
       #flowers img {
@@ -98,19 +105,25 @@
       #roomFloor {
         top: 0;
         bottom: 0;
+        z-index: 0;
         background-image: url(data:image/png;base64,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);
       }
       #roomWall {
         top: 0;
+        z-index: 1;
         background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAAAAXNSR0IArs4c6QAAAHhlWElmTU0AKgAAAAgABQESAAMAAAABAAEAAAEaAAUAAAABAAAASgEbAAUAAAABAAAAUgEoAAMAAAABAAIAAIdpAAQAAAABAAAAWgAAAAAAAABIAAAAAQAAAEgAAAABAAKgAgAEAAAAAQAAAQCgAwAEAAAAAQAAAQAAAAAA2xj/+AAAAAlwSFlzAAALEwAACxMBAJqcGAAAABxpRE9UAAAAAgAAAAAAAACAAAAAKAAAAIAAAACAAAADuLilpF0AAAOESURBVHgB7NYxDQAgEATB968KSbRUEHTsFBjgPpuZdfb1/IEbaN7AGL45vN3t/m9AAAiIAMM3IADh8SmAAgRAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAB4AAAD//1mS6cMAAAOBSURBVO3WMQ0AIBAEwfevCkm0VBB07BQY4D6bmXX29fyBG2jewBi+Obzd7f5vQAAIiADDNyAA4fEpgAIEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAEQAAIIHwDAhAenwAIQAAEgADCNyAA4fEJgAAe1zU22cXQTdMAAAAASUVORK5CYII=);
       }
       /* 壁の一段目（床に接する段）だけ「床に接した壁」を横に並べる。
          その上の余白は素の壁のままにして、段の陰影を繰り返さない */
       #roomWallBase {
         top: 0;
+        z-index: 2;
         background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABccqhmAAAAAXNSR0IArs4c6QAAAHhlWElmTU0AKgAAAAgABQESAAMAAAABAAEAAAEaAAUAAAABAAAASgEbAAUAAAABAAAAUgEoAAMAAAABAAIAAIdpAAQAAAABAAAAWgAAAAAAAABIAAAAAQAAAEgAAAABAAKgAgAEAAAAAQAAAQCgAwAEAAAAAQAAAQAAAAAA2xj/+AAAAAlwSFlzAAALEwAACxMBAJqcGAAAABxpRE9UAAAAAgAAAAAAAACAAAAAKAAAAIAAAACAAAADuLilpF0AAAOESURBVHgB7NYxDQAgEATB968KSbRUEHTsFBjgPpuZdfb1/IEbaN7AGL45vN3t/m9AAAiIAMM3IADh8SmAAgRAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAARAAAggfAMCEB6fAAhAAASAAMI3IADh8QmAAB4AAAD//1mS6cMAAAPwSURBVO3WsU0EQRQE0QkDCREoWRAHUZxEBOeQAPjgnrUIr3OoZ6w09larfp3b4/fy+Qc20NzAAb4JHnfc/zdAAApIAYY3QABh+CpABRAAASiA8AYIIAxfASgAAiAABRDeAAGE4SsABUAABKAAwhsggDB8BaAACIAAFEB4AwQQhq8AFAABEIACCG+AAMLwFYACIAACUADhDRBAGL4CUAAEQAAKILwBAgjDVwAKgAAIQAGEN0AAYfgKQAEQAAEogPAGCCAMXwEoAAIgAAUQ3gABhOErAAVAAASgAMIbIIAwfAWgAAiAABRAeAMEEIavABQAARCAAghvgADC8BWAAiAAAlAA4Q0QQBi+AlAABEAACiC8AQIIw1cACoAACEABhDdAAGH4CkABEAABKIDwBgggDF8BKAACIAAFEN4AAYThKwAFQAAEoADCGyCAMHwFoAAIgAAUQHgDBBCGrwAUAAEQgAIIb4AAwvAVgAIgAAJQAOENEEAYvgJQAARAAAogvAECCMNXAAqAAAhAAYQ3QABh+ApAARAAASiA8AYIIAxfASgAAiAABRDeAAGE4SsABUAABKAAwhsggDB8BaAACIAAFEB4AwQQhq8AFAABEIACCG+AAMLwFYACIAACUADhDRBAGL4CUADn/ef78vkHNtDcAAEQoAMQ3gABhOG7+s2rv9wJgAAUQHgDBBCGv5fAu1kDBEAACiC8AQIIw3f1m1d/uRMAASiA8AYIIAx/L4F3swYIgAAUQHgDBBCG7+o3r/5yJwACUADhDRBAGP5eAu9mDRAAASiA8AYIIAzf1W9e/eVOAASgAMIbOG9fn5fPP7CB5gYIgAAdgPAGCCAM39VvXv3lTgAEoADCGyCAMPy9BN7NGiAAAlAA4Q0QQBi+q9+8+sudAAhAAYQ3QABh+HsJvJs1QAAEoADCGyCAMHxXv3n1lzsBEIACCG+AAMLw9xJ4N2uAAAhAAYQ3QABh+K5+8+ovdwIgAAUQ3sB5vX9cPv/ABpobIAACdADCGyCAMHxXv3n1lzsBEIACCG+AAMLw9xJ4N2uAAAhAAYQ3QABh+K5+8+ovdwIgAAUQ3gABhOHvJfBu1gABEIACCG+AAMLwXf3m1V/uBEAACiC8AQIIw99L4N2sAQIgAAUQ3gABhOG7+s2rv9wJgAAUQHgD5+n55fL5BzbQ3AABEKADEN4AAYThu/rNq7/cCYAAFEB4AwQQhr+XwLtZAwRAAAogvAECCMN39ZtXf7kTAAEogPAGCCAMfy+Bd7MGCIAAFEB4AwQQhu/qN6/+cicAAlAA4Q0QQBj+XgLvZg0QAAEogPAGCCAM39VvXv3lTgAEoADCG/gDfFwjkbD7BLoAAAAASUVORK5CYII=);
         background-repeat: repeat-x;
       }
+      /* 家具は1つずつ足元の位置で前後を決めるので、この入れ物自体には
+         重なりの順番を付けない（付けると机もカウンターも全部まとめて
+         子の前か後ろかになってしまう） */
       #furniture {
         position: absolute;
         inset: 0;
@@ -127,6 +140,8 @@
         position: absolute;
         left: 0;
         top: 0;
+        /* マットは床に敷いてあるので、立つ子の足元より奥 */
+        z-index: 3;
         image-rendering: pixelated;
         pointer-events: none;
         -webkit-user-drag: none;
@@ -2155,6 +2170,20 @@
       .dodo-actions .opt:focus-visible {
         outline: 3px solid #17171c; outline-offset: 2px;
       }
+      /* 「いれかえる」はボタンではなく、ファイル入力に結び付けた
+         ラベルにする（renderRegActions）。iPhoneでは、隠した
+         ファイル入力をプログラムから click() しても写真選択が
+         開かないことがあるため、タップそのもので開く形にする。
+         入力自体も display: none にはせず、見えない大きさで
+         置いておく（隠し切ると開かない端末があるため） */
+      .dodo-actions label.opt { cursor: pointer; }
+      .file-input-hidden {
+        position: fixed;
+        left: 0; top: 0;
+        width: 1px; height: 1px;
+        opacity: 0;
+        pointer-events: none;
+      }
       /* 入れ替えのボタン欄も、バトル前と同じ横並びの列にする。
          ここを display: contents にすると、ボタンが縦並びの
          ページの直接の子になって flex: 1 1 0 のまま縦に伸び、
@@ -2475,7 +2504,7 @@
         <p id="cardStatus" aria-live="polite"></p>
         <p id="homeNote">ホーム画面に　ついかすると　つづきから　あそべるよ</p>
       </div>
-      <p id="buildTag" aria-hidden="true">ver.1.4.3</p>
+      <p id="buildTag" aria-hidden="true">ver.1.4.5</p>
     </section>
     <input id="cardFile" type="file" accept="image/*" hidden
            aria-label="じゅうみんカードの がぞう" />
@@ -2618,8 +2647,10 @@
         </div>
       </div>
     </div>
-    <input id="monsterCardFile" type="file" accept="image/*" hidden
-           aria-label="モンスターの カードの がぞう" />
+    <!-- 開くのは「いれかえる」のラベル側なので、この入力自体は
+         読み上げやキー操作の対象にしない -->
+    <input id="monsterCardFile" class="file-input-hidden" type="file"
+           accept="image/*" tabindex="-1" aria-hidden="true" />
 
     <script>
       /* じゅうみんカードのQR読み取り（モンスタールーム／まちやくばと
@@ -3958,30 +3989,40 @@ function qrDecodeImageFile(file, done) {
             var cp = cellPos(clerkCell.c, clerkCell.r);
             clerk.style.width = grid.tile + 'px';
             clerk.style.height = grid.tile + 'px';
-            // 半マス手前（カウンター側）に寄せて立つ
+            // 半マス手前（カウンター側）に寄せて立つ。
+            // 足元はその分下がるので、前後も足元で決める
+            // （カウンターの足元の方が下なので、カウンターが
+            // 店員さんの下半身の前に来る）
             clerk.style.transform =
               'translate(' + Math.round(cp.x) + 'px,' +
               Math.round(cp.y + grid.tile / 2) + 'px)';
+            clerk.style.zIndex =
+              depthZ((clerkCell.r + 1.5) * grid.tile, 2);
             var bp2 = cellPos(clerkCell.c + 1, clerkCell.r);
             baby.style.width = grid.tile + 'px';
             baby.style.height = grid.tile + 'px';
             // ベビーの絵は下に余白がある分、店員さんと
-            // 足元がそろうよう少し下げて置く
+            // 足元がそろうよう少し下げて置く。前後も絵の
+            // 下端ではなく、店員さんとそろえた足元で決める
             baby.style.transform =
               'translate(' + Math.round(bp2.x) + 'px,' +
               Math.round(bp2.y + grid.tile * 0.6875) + 'px)';
+            baby.style.zIndex =
+              depthZ((clerkCell.r + 1.5) * grid.tile, 2);
             var gc = genkiCell(), gp = cellPos(gc.c, gc.r);
             genkiKid.style.width = grid.tile + 'px';
             genkiKid.style.height = grid.tile + 'px';
             genkiKid.style.transform =
               'translate(' + Math.round(gp.x) + 'px,' +
               Math.round(gp.y) + 'px)';
+            genkiKid.style.zIndex = depthZ((gc.r + 1) * grid.tile, 2);
             var mc = majimeCell(), mp = cellPos(mc.c, mc.r);
             majimeKid.style.width = grid.tile + 'px';
             majimeKid.style.height = grid.tile + 'px';
             majimeKid.style.transform =
               'translate(' + Math.round(mp.x) + 'px,' +
               Math.round(mp.y) + 'px)';
+            majimeKid.style.zIndex = depthZ((mc.r + 1) * grid.tile, 2);
           }
           roomBlocked = {};
           if (!inside) return;
@@ -4014,6 +4055,9 @@ function qrDecodeImageFile(file, done) {
             img.style.top = Math.round(p.y) + 'px';
             img.style.width = grid.tile + 'px';
             img.style.height = grid.tile + 'px';
+            // 机もカウンターも、そのマスの下端が足元。
+            // 北側に立つ子より手前、南側に立つ子より奥になる
+            img.style.zIndex = depthZ((r + 1) * grid.tile, 1);
             furniture.appendChild(img);
             if (block !== false) roomBlocked[c + ',' + r] = true;
           }
@@ -4137,6 +4181,9 @@ function qrDecodeImageFile(file, done) {
             b.el.style.height = (grid.tile * 3) + 'px';
             b.el.style.transform =
               'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
+            // 建物の足元は3×3マスの一番下。北側を歩く主人公より
+            // 手前、南側を歩く主人公より奥になる
+            b.el.style.zIndex = depthZ((b.r + 3) * grid.tile, 0);
           });
           // 住人は家の絵の手前に、ドアの横のマスに1マス分で立つ
           residents.forEach(function (res) {
@@ -4147,6 +4194,9 @@ function qrDecodeImageFile(file, done) {
             res.el.style.height = grid.tile + 'px';
             res.el.style.transform =
               'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
+            // 足元は家の一番下と同じ高さだが、家の前に立っている
+            // ので手前に出す。主人公とは足元の高さで前後が決まる
+            res.el.style.zIndex = depthZ((res.r + 1) * grid.tile, 2);
           });
         }
 
@@ -4216,6 +4266,21 @@ function qrDecodeImageFile(file, done) {
           return { x: grid.ox + c * grid.tile, y: grid.oy + r * grid.tile };
         }
 
+        // 重なりの前後は足元の位置で決める。画面の下（南）に
+        // 足元がある方が手前に出るので、子の後ろ側（北側）を
+        // 回る時は子が手前、主人公が奥になって、踏んでいる
+        // みたいにならずに自然に後ろを通れる。南側を通る時は
+        // 逆に主人公が手前になる。
+        // feetYはカメラでずらす前の足元の高さ（マスの位置のまま）。
+        // カメラのずれは全員に同じだけかかるので、順番は変わらない。
+        // biasは足元がちょうど同じ高さの時の決め方で、
+        // 建物0・家具1・子2。住人は家の足元と同じ高さに立つので
+        // 家より手前に、机やカウンターと同じ高さに立つ子は
+        // 家具より手前に出る。地面・壁・マットはCSSで奥に固定する
+        function depthZ(feetY, bias) {
+          return String(100 + Math.round(feetY) + (bias || 0));
+        }
+
         // 主人公の位置（カメラでずらす前の、マスの位置そのまま）。
         // カウンターの行に立った時だけ半マス手前（下）で止める。
         // カウンターの絵はマスの下半分なので、足元がその根元から
@@ -4237,6 +4302,9 @@ function qrDecodeImageFile(file, done) {
           actor.style.transform =
             'translate(' + Math.round(x + grid.ox) + 'px,' +
             Math.round(y + grid.oy) + 'px)';
+          // 歩いている途中も足元の高さで前後を決め直すので、
+          // 子の北側へ回り込む途中で前後が入れ替わる
+          actor.style.zIndex = depthZ(y + grid.tile, 2);
         }
 
         function setFrame(n, flip) {
@@ -8122,7 +8190,7 @@ function qrDecodeImageFile(file, done) {
         var regBg = document.getElementById("cardRegBg");
         if (((bg && bg.classList.contains("on")) ||
              (regBg && regBg.classList.contains("on"))) &&
-            t && t.closest && t.closest("button")) sfx.tap();
+            t && t.closest && t.closest("button, label.opt")) sfx.tap();
       });
 
       var $ = function (id) { return document.getElementById(id); };
@@ -15496,13 +15564,38 @@ function qrDecodeImageFile(file, done) {
         var box = $("cardRegActions");
         box.innerHTML = "";
         var i = regIndex;
-        var replaceBtn = document.createElement("button");
-        replaceBtn.type = "button";
+        /* 「いれかえる」はファイル入力に結び付けたラベル。
+           タップするとブラウザの仕組みでそのまま写真選択が
+           開く（隠した入力をプログラムから click() する形は、
+           iPhoneで開かないことがあった）。ここでは入れる先の
+           枠を覚えるだけで、入力を押す処理はしない。
+           じゅうみんカードのIDが分からない時は、写真選択を
+           開かずに入口で読み直す案内を出す */
+        var replaceBtn = document.createElement("label");
         replaceBtn.className = "opt";
+        replaceBtn.htmlFor = "monsterCardFile";
         replaceBtn.textContent = "いれかえる";
-        replaceBtn.addEventListener("click", function () {
+        replaceBtn.tabIndex = 0;
+        replaceBtn.setAttribute("role", "button");
+        replaceBtn.addEventListener("click", function (e) {
+          if (!regResidentId) {
+            e.preventDefault();
+            setCardRegNote("");
+            return;
+          }
+          regTargetSlot = i;
+          /* 前に選んだ画像が残っていても、同じ画像をもう一度
+             選べるように空にしておく */
+          $("monsterCardFile").value = "";
+        });
+        /* キーボードではラベルのタップに当たる動きが無いので、
+           Enter／Spaceで入力を開く */
+        replaceBtn.addEventListener("keydown", function (e) {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
           if (!regResidentId) { setCardRegNote(""); return; }
           regTargetSlot = i;
+          $("monsterCardFile").value = "";
           $("monsterCardFile").click();
         });
         var deleteBtn = document.createElement("button");
