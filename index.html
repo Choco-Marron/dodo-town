@@ -2475,7 +2475,7 @@
         <p id="cardStatus" aria-live="polite"></p>
         <p id="homeNote">ホーム画面に　ついかすると　つづきから　あそべるよ</p>
       </div>
-      <p id="buildTag" aria-hidden="true">ver.1.4.2</p>
+      <p id="buildTag" aria-hidden="true">ver.1.4.3</p>
     </section>
     <input id="cardFile" type="file" accept="image/*" hidden
            aria-label="じゅうみんカードの がぞう" />
@@ -8529,11 +8529,14 @@ function qrDecodeImageFile(file, done) {
          ルーム側の発行と同形式）。証も思い出も無い時は
          [名前][0][255][ID] になる。さらに持ち主のじゅうみん名が
          その後ろに [0][名前（UTF-8）] で付く（カード表示の
-         「○○の［種族名］」用）。読む時は255の区切りから
-         16バイトを固定長で切り取り、その後ろの名前も読む
-         （decodeQrCode。モンスタールーム側の読み取りと同形式。
-         名前が付いた新しいカードを、末尾16バイトだけを見る
-         古い読み方で読むとIDが取れず、自分の子でも
+         「○○の［種族名］」用）。ただし、ほしのダンジョン側が
+         発行した証カードには、区切りの0が無く
+         [255][ID][名前（UTF-8）] と直接名前が続くものがある。
+         読む時は255の区切りから16バイトを固定長で切り取り、
+         その後ろは区切りの0があっても無くても名前として読む
+         （decodeQrCode。名前が付いた新しいカードを、末尾
+         16バイトだけを見る古い読み方や、区切りの0がある時
+         だけIDを読む読み方で読むとIDが取れず、自分の子でも
          「いっしょに いけない」になってしまう）
          ベビーは1匹で、ダンジョンでは自分の子だけが戦うので、
          あいぼうにできるのは、入口で登録したじゅうみんカードと
@@ -8874,7 +8877,11 @@ function qrDecodeImageFile(file, done) {
         /* 名前（UTF-8）の後ろに [0][証の番号…][思い出の番号…]
            [255][持ち主のID 16バイト][0][じゅうみん名（UTF-8）] が
            付いていることがある（クリア証カードと、ID・名前入りの
-           新しいカード。モンスタールーム側の発行と同形式）。
+           新しいカード。モンスタールーム側の発行はこの形）。
+           ほしのダンジョン側が発行した証カードでは、IDの後ろの
+           区切りの0が無く、[255][ID][じゅうみん名（UTF-8）] と
+           直接名前が続くものがあるので、どちらの形でもIDと
+           名前の両方を読む。
            0の手前までが名前で、後ろは証（191以下）とクリアの
            思い出（192〜254。クリアした時の おくりものと
            にんぎょう）と、255の区切りの後ろの持ち主のIDと名前。
@@ -8883,8 +8890,7 @@ function qrDecodeImageFile(file, done) {
            16バイトを固定長で切り取るので壊れない）。
            付いていない今までのカードはそのまま読めるが、
            IDが無いので街のあいぼうにはできない。255の後ろが
-           16バイトに満たない・17バイト目が0でない壊れた形は、
-           ID無しとして読む（モンスタールーム側と同じ） */
+           16バイトに満たない壊れた形は、ID無しとして読む */
         var rest = bytes.slice(pos);
         var nameEnd = rest.indexOf(0);
         var nameBytes = nameEnd < 0 ? rest : rest.slice(0, nameEnd);
@@ -8895,12 +8901,16 @@ function qrDecodeImageFile(file, done) {
         if (ownerMark >= 0) {
           var ownerBytes = tailBytes.slice(ownerMark + 1);
           tailBytes = tailBytes.slice(0, ownerMark);
-          if (ownerBytes.length === 16 ||
-              (ownerBytes.length > 17 && ownerBytes[16] === 0)) {
+          if (ownerBytes.length >= 16) {
             ownerId = sanitizeOwnerId(ownerBytes.slice(0, 16));
-            if (ownerBytes.length > 17) {
+            /* IDの後ろ：区切りの0があればその次から、無ければ
+               IDの直後からが じゅうみん名。名前が無い時は
+               後ろ自体が無いか、区切りの0だけが残る */
+            var ownerNameBytes = ownerBytes.slice(
+              ownerBytes[16] === 0 ? 17 : 16);
+            if (ownerNameBytes.length) {
               var ownerRaw = "";
-              ownerBytes.slice(17).forEach(function (b) {
+              ownerNameBytes.forEach(function (b) {
                 ownerRaw += String.fromCharCode(b);
               });
               try {
@@ -15474,6 +15484,14 @@ function qrDecodeImageFile(file, done) {
       attachCover($("cardRegCover"));
 
       /* ---- ドードーブックの入れ替え（真面目そうな子） ---- */
+      /* 入口で覚えたじゅうみんカードにIDが無い古い保存では、
+         自分の子かどうか判定できない。その時は入れ替えの
+         結果で上書きせず、入口で読み直してもらう案内を
+         出し続ける（自分の子でも弾かれたように見せない） */
+      function setCardRegNote(msg) {
+        $("cardRegNote").textContent = regResidentId ? msg :
+          "いりぐちで じゅうみんカードを よみこみなおしてね";
+      }
       function renderRegActions() {
         var box = $("cardRegActions");
         box.innerHTML = "";
@@ -15483,6 +15501,7 @@ function qrDecodeImageFile(file, done) {
         replaceBtn.className = "opt";
         replaceBtn.textContent = "いれかえる";
         replaceBtn.addEventListener("click", function () {
+          if (!regResidentId) { setCardRegNote(""); return; }
           regTargetSlot = i;
           $("monsterCardFile").click();
         });
@@ -15496,7 +15515,7 @@ function qrDecodeImageFile(file, done) {
           if (selectedSlot === i) { selectedSlot = -1; partner = null; }
           saveRegisteredCards();
           renderCardReg();
-          $("cardRegNote").textContent = "はずしたよ";
+          setCardRegNote("はずしたよ");
         });
         box.appendChild(replaceBtn);
         box.appendChild(deleteBtn);
@@ -15526,8 +15545,7 @@ function qrDecodeImageFile(file, done) {
         regIndex = 0;
         loadRegisteredCards();
         renderCardReg();
-        $("cardRegNote").textContent = regResidentId ? "" :
-          "いりぐちで じゅうみんカードを よみこみなおしてね";
+        setCardRegNote("");
         $("cardRegBg").classList.add("on");
         openCover($("cardRegCover"));
         if (townHooks().onOpen) townHooks().onOpen();
@@ -15542,15 +15560,15 @@ function qrDecodeImageFile(file, done) {
         var file = e.target.files && e.target.files[0];
         e.target.value = "";
         if (!file || regTargetSlot < 0) return;
+        if (!regResidentId) { setCardRegNote(""); return; }
         var slot = regTargetSlot;
-        $("cardRegNote").textContent = "よみこんでいるよ…";
+        setCardRegNote("よみこんでいるよ…");
         readCardImage(file,
           function () { return $("cardRegBg").classList.contains("on"); },
           function (data) {
             if (!monsterCardIsOwn(data, regResidentId)) {
               /* 友達の子・IDの無い古いカード。今のカードはそのまま */
-              $("cardRegNote").textContent =
-                "この子は　いっしょに　いけないみたい…";
+              setCardRegNote("この子は　いっしょに　いけないみたい…");
               return;
             }
             /* 中身（QRのデータ）と、実際のカード画像そのものを
@@ -15564,13 +15582,12 @@ function qrDecodeImageFile(file, done) {
               regIndex = slot;
               var saved = saveRegisteredCards();
               renderCardReg();
-              $("cardRegNote").textContent =
-                partnerName(data) + "を いれたよ！" +
-                (saved ? "" : "（がぞうは おぼえられなかった…）");
+              setCardRegNote(partnerName(data) + "を いれたよ！" +
+                (saved ? "" : "（がぞうは おぼえられなかった…）"));
               sfx.sparkle();
             });
           },
-          function (msg) { $("cardRegNote").textContent = msg; });
+          function (msg) { setCardRegNote(msg); });
       });
 
       /* ---- バトル準備画面：ドードーブックを開いて選ぶ ----
