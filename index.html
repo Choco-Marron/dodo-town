@@ -2170,37 +2170,15 @@
       .dodo-actions .opt:focus-visible {
         outline: 3px solid #17171c; outline-offset: 2px;
       }
-      /* 「いれかえる」は、黒いボタンの見た目の上にファイル入力
-         そのものを透明で重ね、タップが入力自体に当たる形にする
+      /* 「いれかえる」は入口の「じゅうみんカードを　よみこむ」と
+         完全に同じ仕組みにする：本物の黒いボタンのタップ処理の
+         中で、画面の外に隠したファイル入力を click() する
          （renderRegActions）。ラベル（for）から画面外の小さい
-         入力へタップを転送する形は、iPhone（ホーム画面から
-         開く形）では写真選択が開かなかった。入口の
-         「じゅうみんカードを　よみこむ」は本物のボタンの
-         タップの中で入力を開くので開くが、こちらは転送も
-         プログラムからの click() も挟まず、入力への直接の
-         タップでブラウザの仕組みそのままに開く */
-      .dodo-actions .replace-wrap {
-        position: relative;
-        flex: 1 1 0;
-        min-width: 0;
-        display: flex;
-      }
-      .dodo-actions .replace-wrap .opt { flex: 1 1 0; }
-      /* 押した時の色は、入力に覆われている見た目側へ出す */
-      .dodo-actions .replace-wrap:active .opt { background: #33333d; }
-      .dodo-actions .replace-wrap:focus-within {
-        outline: 3px solid #17171c; outline-offset: 2px;
-      }
-      #monsterCardFile {
-        position: absolute;
-        inset: 0;
-        width: 100%; height: 100%;
-        margin: 0; padding: 0; border: 0;
-        opacity: 0;
-        cursor: pointer;
-        touch-action: manipulation;
-        font-size: 16px;
-      }
+         入力へタップを転送する形（ver.1.4.4）も、黒いボタンの
+         上にファイル入力そのものを透明で重ねて直接タップさせる
+         形（ver.1.4.6）も、iPhoneでホーム画面から開く形では
+         写真選択が開かなかった。入口の形だけが実機で開くことが
+         確かめられているので、そちらにそろえる */
       /* 入れ替えのボタン欄も、バトル前と同じ横並びの列にする。
          ここを display: contents にすると、ボタンが縦並びの
          ページの直接の子になって flex: 1 1 0 のまま縦に伸び、
@@ -2521,10 +2499,16 @@
         <p id="cardStatus" aria-live="polite"></p>
         <p id="homeNote">ホーム画面に　ついかすると　つづきから　あそべるよ</p>
       </div>
-      <p id="buildTag" aria-hidden="true">ver.1.4.6</p>
+      <p id="buildTag" aria-hidden="true">ver.1.4.7</p>
     </section>
     <input id="cardFile" type="file" accept="image/*" hidden
            aria-label="じゅうみんカードの がぞう" />
+    <!-- ドードーブックの「いれかえる」用。入口の cardFile と同じく
+         画面の外に隠して置き、本物のボタンのタップの中で開く。
+         本の中（overflow: hidden のページ内）に透明で重ねる形は
+         ホーム画面から開く形で写真選択が開かなかった -->
+    <input id="monsterCardFile" type="file" accept="image/*" hidden
+           aria-label="モンスターカードの がぞう" />
     <div class="battle-bg" id="battleBg">
       <div class="battle-wrap">
         <div id="battleHome" hidden>
@@ -2642,14 +2626,10 @@
                 <div class="card-track" id="cardRegList"></div>
               </div>
               <p class="battle-note" id="cardRegNote" role="status"></p>
-              <!-- 「いれかえる」のファイル入力はここに置いておき、
-                   renderRegActions がボタンの見た目の上に重ねる。
-                   本が閉じている間はこの画面ごと隠れているので、
-                   入口などのタップを邪魔しない -->
-              <div class="dodo-actions" id="cardRegActions">
-                <input id="monsterCardFile" type="file" accept="image/*"
-                       aria-label="いれかえる。モンスターカードの がぞうを えらぶ" />
-              </div>
+              <!-- 「いれかえる」「はずす」の黒いボタンが並ぶ欄。
+                   中身は renderRegActions が作る。写真選択の入力は
+                   入口と同じく画面の外に隠してある（monsterCardFile） -->
+              <div class="dodo-actions" id="cardRegActions"></div>
               <p class="dodo-page-no" id="cardRegPageNo">1 / 3</p>
             </div>
             <div class="dodo-cover" id="cardRegCover" hidden aria-hidden="true">
@@ -8209,7 +8189,7 @@ function qrDecodeImageFile(file, done) {
         var regBg = document.getElementById("cardRegBg");
         if (((bg && bg.classList.contains("on")) ||
              (regBg && regBg.classList.contains("on"))) &&
-            t && t.closest && t.closest("button, #monsterCardFile")) sfx.tap();
+            t && t.closest && t.closest("button")) sfx.tap();
       });
 
       var $ = function (id) { return document.getElementById(id); };
@@ -15581,44 +15561,36 @@ function qrDecodeImageFile(file, done) {
       }
       function renderRegActions() {
         var box = $("cardRegActions");
-        /* ファイル入力は1つだけ使い回す。ボタン欄を作り直す前に
-           外しておき、新しい「いれかえる」の上に重ね直す
-           （change の受け付けは入力自体に付いているので残る） */
-        var fileInput = $("monsterCardFile");
-        if (fileInput.parentNode) {
-          fileInput.parentNode.removeChild(fileInput);
-        }
         box.innerHTML = "";
         var i = regIndex;
-        /* 「いれかえる」は、黒いボタンの見た目の上にファイル
-           入力そのものを透明で重ねる。タップが入力自体に
-           当たるので、ブラウザの仕組みそのままで写真選択が
-           開く。ラベル（for）から画面外の小さい入力へ転送
-           する形は iPhone で開かず、隠した入力をプログラム
-           から click() する形も開かないことがあった。
-           ここでは入れる先の枠を覚えるだけにする（選んだ
-           画像の後片付けは change 側で空にするので、同じ
-           画像ももう一度選べる）。じゅうみんカードのIDが
-           分からない時は、写真選択を開かずに入口で読み直す
-           案内を出す。キー操作では入力自体にフォーカスが
-           当たり、Enter／Spaceでそのまま開く */
-        var replaceWrap = document.createElement("div");
-        replaceWrap.className = "replace-wrap";
-        var replaceVisual = document.createElement("span");
-        replaceVisual.className = "opt";
-        replaceVisual.textContent = "いれかえる";
-        replaceVisual.setAttribute("aria-hidden", "true");
-        fileInput.onclick = function (e) {
+        /* 「いれかえる」は入口の「じゅうみんカードを　よみこむ」と
+           完全に同じ仕組み：本物のボタンのタップ処理の中で、画面の
+           外に隠したファイル入力（monsterCardFile、入口の cardFile
+           の隣）をその場で click() する。ラベル（for）転送
+           （ver.1.4.4）も、透明な入力をボタンの上に重ねて直接
+           タップさせる形（ver.1.4.6）も、iPhoneでホーム画面から
+           開く形では写真選択が開かなかった。入口の形だけが実機で
+           開くので、音の順番（先にタップ音、それから入力を開く）
+           まで入口にそろえ、開いた後に余計な処理を挟まないよう
+           document 側のタップ音へは伝えない。入れる先の枠は
+           開く前に覚える（選んだ画像の後片付けは change 側で
+           空にするので、同じ画像ももう一度選べる）。
+           じゅうみんカードのIDが分からない時は、写真選択を
+           開かずに入口で読み直す案内を出す */
+        var replaceBtn = document.createElement("button");
+        replaceBtn.type = "button";
+        replaceBtn.className = "opt";
+        replaceBtn.textContent = "いれかえる";
+        replaceBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
           if (!regResidentId) {
-            e.preventDefault();
             setCardRegNote("");
             return;
           }
           regTargetSlot = i;
-        };
-        replaceWrap.appendChild(replaceVisual);
-        replaceWrap.appendChild(fileInput);
-        var replaceBtn = replaceWrap;
+          sfx.tap();
+          $("monsterCardFile").click();
+        });
         var deleteBtn = document.createElement("button");
         deleteBtn.type = "button";
         deleteBtn.className = "opt";
